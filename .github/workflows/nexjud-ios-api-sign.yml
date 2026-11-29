@@ -2,9 +2,15 @@ name: NexJud iOS — API Signing + TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      signing_backup_run_id:
+        description: "Execução anterior com o backup criptografado da assinatura (reusa o certificado; a Apple limita a 3)"
+        required: false
+        default: "38001723707"
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: nexjud-ios-api-sign
@@ -98,7 +104,45 @@ jobs:
             echo "P12_PASSWORD=$P12_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      # A conta Apple tem no máximo 3 certificados de distribuição: reusa o backup criptografado
+      # de uma execução anterior. Só gera um certificado novo se não houver backup.
+      - name: Download encrypted Apple signing backup
+        if: ${{ inputs.signing_backup_run_id != '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: NexJud-Encrypted-Apple-Signing-Backup
+          run-id: ${{ inputs.signing_backup_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/restored-backup
+
+      - name: Restore signing identity from backup
+        env:
+          IOS_SIGNING_BACKUP_PASSPHRASE: ${{ secrets.IOS_SIGNING_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          ENC="$RUNNER_TEMP/restored-backup/nexjud-signing-backup.enc"
+          if [[ ! -s "$ENC" ]]; then echo "Sem backup: um certificado novo será gerado."; exit 0; fi
+          mkdir -p "$RUNNER_TEMP/restored"
+          openssl enc -d -aes-256-cbc -pbkdf2 -in "$ENC" -out "$RUNNER_TEMP/restored.tar.gz" -pass env:IOS_SIGNING_BACKUP_PASSPHRASE
+          tar -C "$RUNNER_TEMP/restored" -xzf "$RUNNER_TEMP/restored.tar.gz"
+          test -s "$RUNNER_TEMP/restored/dist.p12"
+          test -s "$RUNNER_TEMP/restored/profile.mobileprovision"
+          cp "$RUNNER_TEMP/restored/dist.p12" "$CERT_DIR/dist.p12"
+          cp "$RUNNER_TEMP/restored/profile.mobileprovision" "$CERT_DIR/profile.mobileprovision"
+          RESTORED_PASSWORD="$(cat "$RUNNER_TEMP/restored/p12-password.txt")"
+          echo "::add-mask::$RESTORED_PASSWORD"
+          # O perfil de distribuição vale 1 ano: confere a validade antes de usar.
+          security cms -D -i "$CERT_DIR/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          EXPIRES="$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$RUNNER_TEMP/profile.plist")"
+          echo "Perfil restaurado; expira em: $EXPIRES"
+          {
+            echo "P12_PASSWORD=$RESTORED_PASSWORD"
+            echo "SIGNING_RESTORED=1"
+          } >> "$GITHUB_ENV"
+
       - name: Generate new NexJud distribution identity once
+        if: ${{ env.SIGNING_RESTORED != '1' }}
         env:
           IOS_SIGNING_BACKUP_PASSPHRASE: ${{ secrets.IOS_SIGNING_BACKUP_PASSPHRASE }}
         run: |
@@ -152,6 +196,7 @@ jobs:
           test -s "$GITHUB_WORKSPACE/nexjud-signing-backup.enc"
 
       - name: Preserve encrypted Apple signing backup
+        if: ${{ env.SIGNING_RESTORED != '1' }}
         uses: actions/upload-artifact@v4
         with:
           name: NexJud-Encrypted-Apple-Signing-Backup

@@ -170,3 +170,16 @@ verify_jwt = false
 [functions.escavador-webhook]
 # Autenticação própria: ?token=ESCAVADOR_WEBHOOK_TOKEN.
 verify_jwt = false
+
+# 2026-11-28: intimações pela OAB, mensagem ao cliente, leitura dos autos e estilo do escritório.
+[functions.oab-intimations]
+verify_jwt = true
+
+[functions.client-update]
+verify_jwt = true
+
+[functions.case-file-analysis]
+verify_jwt = true
+
+[functions.office-style]
+verify_jwt = true

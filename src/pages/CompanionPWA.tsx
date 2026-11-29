@@ -10,6 +10,8 @@ import { useAuth } from "@/context/AuthContext"
 import { TOOL_GROUPS } from "@/navigation/toolCatalog"
 import { getSupabase } from "@/lib/supabase"
 import { paidEntitlementCurrent } from "@/services/paidEntitlement"
+import ClientMessageDialog, { type ClientMessageSource } from "@/components/ClientMessageDialog"
+import { daysUntil, googleCalendarUrl } from "@/lib/calendarLinks"
 
 const colors = {
   bg: "#080A10",
@@ -242,6 +244,55 @@ function InstallHint() {
   </div>
 }
 
+type IntimationPWA = { id: string; process_number: string | null; case_id: string | null; court: string | null; document_type: string | null; due_date: string | null; link: string | null; deadline: { label: string; days: number; unit: string } | null }
+
+const brDate = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "")
+
+// Intimações em nome da OAB do advogado, com o prazo contado (DJEN, todo dia de manhã).
+function IntimationsPWA({ userId, limit, title = "INTIMAÇÕES E PRAZOS" }: { userId: string; limit?: number; title?: string }) {
+  const [items, setItems] = useState<IntimationPWA[]>([])
+  const [hasOab, setHasOab] = useState<boolean | null>(null)
+  const [msg, setMsg] = useState<ClientMessageSource | null>(null)
+
+  async function load() {
+    const client = getSupabase()
+    const [o, i] = await Promise.all([
+      client.from("lawyer_oabs").select("id", { count: "exact", head: true }).eq("user_id", userId),
+      client.from("oab_intimations").select("id,process_number,case_id,court,document_type,due_date,link,deadline").eq("user_id", userId).eq("status", "open").order("due_date", { ascending: true, nullsFirst: false }).limit(limit || 50),
+    ])
+    setHasOab((o.count || 0) > 0)
+    setItems((i.data as IntimationPWA[]) || [])
+  }
+  useEffect(() => { void load() }, [userId])
+
+  async function done(id: string) {
+    await getSupabase().from("oab_intimations").update({ status: "done", done_at: new Date().toISOString() }).eq("id", id)
+    setItems(list => list.filter(i => i.id !== id))
+  }
+
+  if (hasOab === null) return null
+  return <ShellCard>
+    <p className="text-[12px] font-extrabold tracking-[0.13em]" style={{ color: colors.primary }}>{title}</p>
+    {!hasOab ? <p className="mt-2 text-sm leading-6" style={{ color: colors.text }}>Cadastre sua OAB em “Meus processos” no site e trazemos todo dia as intimações em seu nome, com o prazo já contado.</p>
+      : !items.length ? <p className="mt-2 text-sm leading-6" style={{ color: colors.text }}>Nenhuma intimação em aberto. Avisamos por e-mail assim que sair a próxima.</p>
+      : items.map(i => {
+        const n = i.due_date ? daysUntil(i.due_date) : null
+        const urgent = n !== null && n <= 3
+        return <div key={i.id} className="mt-3 rounded-[14px] border p-3" style={{ borderColor: urgent ? colors.warning : colors.border, background: colors.cardAlt }}>
+          <p className="text-sm font-bold" style={{ color: colors.text }}>{i.document_type || "Intimação"} · {i.process_number}</p>
+          <p className="mt-1 text-sm" style={{ color: urgent ? colors.warning : colors.text }}>{i.due_date ? `Prazo até ${brDate(i.due_date)}${n !== null ? (n < 0 ? " (vencido)" : n === 0 ? " (hoje)" : ` (em ${n} dias)`) : ""}` : "Sem prazo no texto: confira no tribunal"}{i.deadline ? ` · ${i.deadline.label}` : ""}</p>
+          <div className="mt-2 flex flex-wrap gap-3 text-xs font-bold">
+            {i.due_date ? <a href={googleCalendarUrl({ title: `Prazo: ${i.deadline?.label || "intimação"} · ${i.process_number || ""}`, date: i.due_date, details: "Prazo contado pelo NexJud. Confirme no sistema do tribunal.", url: i.link })} target="_blank" rel="noopener noreferrer" className="underline" style={{ color: colors.primary }}>Agenda</a> : null}
+            {i.link ? <a href={i.link} target="_blank" rel="noopener noreferrer" className="underline" style={{ color: colors.primary }}>Ver no tribunal</a> : null}
+            <button type="button" className="underline" style={{ color: colors.primary }} onClick={() => setMsg({ intimationId: i.id, caseId: i.case_id, label: `${i.document_type || "Intimação"} · ${i.process_number || ""}` })}>Avisar cliente</button>
+            <button type="button" className="underline" style={{ color: colors.success }} onClick={() => { void done(i.id) }}>Cumprida</button>
+          </div>
+        </div>
+      })}
+    {msg && <ClientMessageDialog source={msg} onClose={() => setMsg(null)} />}
+  </ShellCard>
+}
+
 function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: string) => void }) {
   const [profile, setProfile] = useState<any>(null)
   const [cases, setCases] = useState<any[]>([])
@@ -250,12 +301,13 @@ function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: 
   const [processNumber, setProcessNumber] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [notices, setNotices] = useState<any[]>([])
+  const [clientMsg, setClientMsg] = useState<ClientMessageSource | null>(null)
 
   async function load() {
     setRefreshing(true)
     try {
       const client = getSupabase()
-      const updates = await client.from("automation_notifications").select("id,title,message,priority,metadata,read_at,created_at").eq("user_id", userId).eq("type", "process_movement").is("read_at", null).order("created_at", { ascending: false }).limit(5)
+      const updates = await client.from("automation_notifications").select("id,case_id,title,message,priority,metadata,read_at,created_at").eq("user_id", userId).eq("type", "process_movement").is("read_at", null).order("created_at", { ascending: false }).limit(5)
       setNotices(updates.data || [])
       const [p, c, d, h, n] = await Promise.all([
         client.from("profiles").select("*").eq("id", userId).maybeSingle(),
@@ -296,12 +348,17 @@ function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: 
       <button onClick={() => navigate("/app/agenda")} className="h-11 w-11 rounded-2xl border flex items-center justify-center" style={{ background: colors.card, borderColor: colors.border, color: colors.text }}><Bell size={21} /></button>
     </div>
 
+    <IntimationsPWA userId={userId} limit={3} />
+
     <ShellCard>
       <p className="text-[12px] font-extrabold tracking-[0.13em]" style={{ color: colors.primary }}>MEUS PROCESSOS</p>
       {notices.length ? notices.map(n => <div key={n.id} className="mt-3 rounded-[14px] border p-3" style={{ borderColor: n.priority === "critical" || n.priority === "high" ? colors.warning : colors.border, background: colors.cardAlt }}>
         <p className="text-sm font-bold" style={{ color: colors.text }}>{n.title}</p>
         <p className="mt-1 text-sm leading-6 whitespace-pre-line" style={{ color: colors.text }}>{String(n.message || "").split("\n").slice(0, 2).join("\n")}</p>
-        {n.metadata?.process_number ? <button type="button" onClick={() => navigate("/app/analise?cnj=" + encodeURIComponent(String(n.metadata.process_number)))} className="mt-2 text-xs font-bold underline" style={{ color: colors.primary }}>Estratégia do caso</button> : null}
+        <div className="mt-2 flex flex-wrap gap-3">
+          {n.metadata?.process_number ? <button type="button" onClick={() => navigate("/app/analise?cnj=" + encodeURIComponent(String(n.metadata.process_number)))} className="text-xs font-bold underline" style={{ color: colors.primary }}>Estratégia do caso</button> : null}
+          <button type="button" onClick={() => setClientMsg({ noticeId: n.id, caseId: n.case_id, label: n.title })} className="text-xs font-bold underline" style={{ color: colors.primary }}>Avisar cliente</button>
+        </div>
       </div>) : <p className="mt-2 text-sm leading-6" style={{ color: colors.text }}>Nenhuma novidade nova. Acompanhamos o DJEN todos os dias e avisamos por e-mail o que mudar. Para trazer seus processos pela OAB, abra "Meus processos" no site.</p>}
     </ShellCard>
 
@@ -339,6 +396,7 @@ function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: 
         {cases.length ? cases.map(item => <CaseRow key={item.id} item={item} onClick={() => navigate("/app/caso/" + item.id)} />) : <Empty title="Comece pela análise de um processo" text="Informe o número CNJ acima. Seus casos e documentos continuarão disponíveis aqui." />}
       </div>
     </div>
+    {clientMsg && <ClientMessageDialog source={clientMsg} onClose={() => setClientMsg(null)} />}
   </div>
 }
 
@@ -487,7 +545,8 @@ function AgendaScreenPWA({ userId }: { userId: string }) {
   }
 
   return <div className="space-y-4">
-    <ScreenTitle eyebrow="AGENDA JURÍDICA" title="Prazos, audiências e tarefas" subtitle="Organize o dia e vincule cada compromisso à sua rotina jurídica." />
+    <ScreenTitle eyebrow="AGENDA JURÍDICA" title="Prazos, audiências e tarefas" subtitle="Intimações da sua OAB com o prazo contado, e seus compromissos." />
+    <IntimationsPWA userId={userId} title="PRAZOS DAS INTIMAÇÕES" />
     <ShellCard>
       <input className="nexjud-pwa-input w-full rounded-[15px] border px-4 py-3.5" style={{ background: colors.cardAlt, borderColor: colors.border, color: colors.text }} placeholder="Novo compromisso" value={title} onChange={e => setTitle(e.target.value)} />
       <input className="nexjud-pwa-input mt-3 w-full rounded-[15px] border px-4 py-3.5" style={{ background: colors.cardAlt, borderColor: colors.border, color: colors.text }} type="date" value={date} onChange={e => setDate(e.target.value)} />

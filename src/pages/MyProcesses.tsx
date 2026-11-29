@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { Bell, ExternalLink, FileText, Gavel, Loader2, Plus, Search, Target } from "lucide-react"
+import { Bell, BookOpen, ExternalLink, FileText, Gavel, Loader2, MessageCircle, Plus, Search, Target } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { PRIMARY_DOORS, NEXJUD_PROMISE } from "@/navigation/toolCatalog"
+import IntimationsPanel from "@/components/IntimationsPanel"
+import ClientMessageDialog, { type ClientMessageSource } from "@/components/ClientMessageDialog"
 
 // Tela inicial: o que mudou nos processos do advogado, explicado e com o próximo passo.
 // Os processos entram pela OAB (setup-oab importa) ou pelo número CNJ; o case-monitor
 // acompanha todos (DJEN todo dia; Escavador para assinantes) e cria as notificações.
 
-type LegalCase = { id: string; title: string | null; process_number: string | null; court: string | null; status: string | null; metadata: Record<string, any> | null; updated_at: string }
+type LegalCase = { id: string; title: string | null; client_name: string | null; process_number: string | null; court: string | null; status: string | null; metadata: Record<string, any> | null; updated_at: string }
 type Notice = { id: string; case_id: string | null; title: string; message: string | null; priority: string; status: string; metadata: Record<string, any> | null; created_at: string; read_at: string | null }
 
 const onlyDigits = (v: string) => v.replace(/\D/g, "")
@@ -33,12 +35,14 @@ export default function MyProcesses() {
   const [busy, setBusy] = useState<"" | "oab" | "cnj">("")
   const [message, setMessage] = useState("")
   const [filter, setFilter] = useState("")
+  const [client, setClient] = useState<ClientMessageSource | null>(null)
+  const [panelKey, setPanelKey] = useState(0)
 
   async function load() {
     if (!user?.id) return
     setLoading(true)
     const [c, n] = await Promise.all([
-      supabase.from("legal_cases").select("id,title,process_number,court,status,metadata,updated_at").eq("user_id", user.id).neq("status", "archived").order("updated_at", { ascending: false }).limit(300),
+      supabase.from("legal_cases").select("id,title,client_name,process_number,court,status,metadata,updated_at").eq("user_id", user.id).neq("status", "archived").order("updated_at", { ascending: false }).limit(300),
       supabase.from("automation_notifications").select("id,case_id,title,message,priority,status,metadata,created_at,read_at").eq("user_id", user.id).eq("type", "process_movement").order("created_at", { ascending: false }).limit(200),
     ])
     setCases((c.data as LegalCase[]) || [])
@@ -63,6 +67,7 @@ export default function MyProcesses() {
         ? `Encontramos ${found} processos${data?.imported ? ` e adicionamos ${data.imported} à sua lista` : ""}. A partir de agora acompanhamos tudo e avisamos o que mudar.`
         : "Não encontramos processos para esta OAB. Confira o número e a UF, ou adicione pelo número CNJ.")
       await load()
+      setPanelKey(k => k + 1) // a OAB passa a ser acompanhada no DJEN: recarrega intimações
     } finally {
       setBusy("")
     }
@@ -122,10 +127,13 @@ export default function MyProcesses() {
         <div className="flex flex-wrap gap-3 pt-1 text-xs">
           {n.metadata?.link && <a className="underline text-primary inline-flex items-center gap-1" href={n.metadata.link} target="_blank" rel="noopener noreferrer">Ver no tribunal <ExternalLink size={12} /></a>}
           {n.metadata?.process_number && <button type="button" className="underline text-primary" onClick={() => navigate(`/dashboard/decision-intelligence?cnj=${onlyDigits(n.metadata!.process_number)}`)}>Estratégia do caso</button>}
+          <button type="button" className="underline text-primary inline-flex items-center gap-1" onClick={() => setClient({ noticeId: n.id, caseId: n.case_id, clientName: cases.find(c => c.id === n.case_id)?.client_name, label: n.title })}><MessageCircle size={12} /> Mensagem para o cliente</button>
           <button type="button" className="underline text-gray-400" onClick={() => { void markRead(n.id) }}>Marcar como visto</button>
         </div>
       </article>)}
     </section>}
+
+    <IntimationsPanel key={panelKey} compact />
 
     <section id="processos" className="space-y-4" aria-label="Meus processos">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -175,13 +183,17 @@ export default function MyProcesses() {
                   {(n.message || n.title).split("\n")[0]}
                 </p> : <p className="mt-2 text-xs text-gray-500">{checked ? `Verificado em ${new Date(checked).toLocaleDateString("pt-BR")} — sem novidades.` : "Primeira verificação nas próximas horas."}</p>}
               </div>
-              {digits.length === 20 && <div className="flex gap-2">
-                <button type="button" onClick={() => navigate(`/dashboard/decision-intelligence?cnj=${digits}`)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white inline-flex items-center gap-1"><Target size={12} /> Estratégia do caso</button>
-              </div>}
+              <div className="flex flex-wrap gap-2">
+                {n && <button type="button" onClick={() => setClient({ noticeId: n.id, caseId: c.id, clientName: c.client_name, label: c.title || c.process_number || "Processo" })} className="rounded-lg border border-[#2a2a35] px-3 py-2 text-xs font-semibold inline-flex items-center gap-1"><MessageCircle size={12} /> Avisar cliente</button>}
+                <button type="button" onClick={() => navigate(`/dashboard/leitura-autos?case=${c.id}`)} className="rounded-lg border border-[#2a2a35] px-3 py-2 text-xs font-semibold inline-flex items-center gap-1"><BookOpen size={12} /> Ler autos</button>
+                {digits.length === 20 && <button type="button" onClick={() => navigate(`/dashboard/decision-intelligence?cnj=${digits}`)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white inline-flex items-center gap-1"><Target size={12} /> Estratégia do caso</button>}
+              </div>
             </div>
           })}
         </div>}
     </section>
+
+    {client && <ClientMessageDialog source={client} onClose={() => setClient(null)} />}
 
     <p className="text-xs text-gray-500">O NexJud lê fontes oficiais (DJEN/CNJ e tribunais) e explica o que mudou. Prazos sugeridos devem ser sempre confirmados no sistema do tribunal. Não prevemos nem garantimos resultados.</p>
   </div>

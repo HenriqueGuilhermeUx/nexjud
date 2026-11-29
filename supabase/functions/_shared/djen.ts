@@ -1,6 +1,6 @@
 // DJEN — Diário de Justiça Eletrônico Nacional (CNJ), API pública de comunicações.
 // GET https://comunicaapi.pje.jus.br/api/v1/comunicacao (sem chave).
-// Filtros usados: numeroProcesso, siglaTribunal, orgaoId, texto, dataDisponibilizacaoInicio/Fim,
+// Filtros usados: numeroProcesso, siglaTribunal, orgaoId, texto, numeroOab, ufOab, dataDisponibilizacaoInicio/Fim,
 // pagina, itensPorPagina. O CNJ limita requisições por janela (X-RateLimit-Limit ≈ 20):
 // cada análise faz no máximo 3 chamadas e nunca repete após HTTP 429.
 //
@@ -195,6 +195,33 @@ export async function djenByJudgingBody(court: string, judgingBodyId: string, da
   const seen = new Set<string>()
   const items = all.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)))
   return { ok: true, count: sentences.count, items, via: sentences.via }
+}
+
+/**
+ * Intimações publicadas em nome de um advogado (número e UF da OAB), num intervalo de datas.
+ * Até `maxPages` páginas de 100 itens; para no primeiro erro (nunca repete após 429).
+ */
+export async function djenByOab(uf: string, number: string, fromIso: string, toIso: string, maxPages = 3): Promise<DjenPage> {
+  const items: DjenPublication[] = []
+  let count = 0
+  let via: "direct" | "relay" = "direct"
+  for (let page = 1; page <= maxPages; page++) {
+    const result = await request({
+      numeroOab: number.replace(/\D/g, "").replace(/^0+/, ""),
+      ufOab: uf.toUpperCase(),
+      dataDisponibilizacaoInicio: fromIso,
+      dataDisponibilizacaoFim: toIso,
+      pagina: String(page),
+      itensPorPagina: "100",
+    })
+    if (!result.ok) return page === 1 ? result : { ok: true, count, items, via }
+    count = result.count
+    via = result.via
+    items.push(...result.items)
+    if (result.items.length < 100 || items.length >= count) break
+  }
+  const seen = new Set<string>()
+  return { ok: true, count, items: items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true))), via }
 }
 
 export function isDecision(p: DjenPublication) {

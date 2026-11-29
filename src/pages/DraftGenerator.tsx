@@ -14,6 +14,7 @@ import { generateDraft } from "@/services/draftGeneratorService"
 import { useAuth } from "@/context/AuthContext"
 import { saveDraft } from "@/services/draftService"
 import { generateDraftPdf } from "@/services/draftPdf"
+import OfficeStyleCard from "@/components/OfficeStyleCard"
 
 export default function DraftGenerator() {
   const { user } = useAuth()
@@ -28,6 +29,7 @@ export default function DraftGenerator() {
   const [result, setResult] = useState<any>(null)
   const [linkedCaseId, setLinkedCaseId] = useState<string | null>(null)
   const [contextSource, setContextSource] = useState<string | null>(null)
+  const [useOfficeStyle, setUseOfficeStyle] = useState(true)
 
   useEffect(() => {
     const dna = readDnaActionContext(location.state, user?.id)
@@ -81,7 +83,7 @@ export default function DraftGenerator() {
     setDraftNotice("")
 
     try {
-      const data = await generateDraft({ caseText, draftType, focus })
+      const data = await generateDraft({ caseText, draftType, focus, useOfficeStyle })
       setResult(data)
 
       if (!user?.id) {
@@ -193,6 +195,8 @@ ${result.finalNote || "-"}
           </div>
         </section>
 
+        <OfficeStyleCard enabled={useOfficeStyle} onEnabledChange={setUseOfficeStyle} />
+
         <section className="grid lg:grid-cols-2 gap-6">
           <div className="rounded-2xl border border-[#2a2a35] bg-[#111118] p-6">
             <h2 className="font-bold text-xl mb-4">Caso-base</h2>
@@ -242,7 +246,7 @@ ${result.finalNote || "-"}
               <p className="text-gray-500">A minuta aparecerá aqui após a geração.</p>
             ) : (
               <div className="space-y-6">
-                <div className="rounded-xl bg-primary/10 border border-primary/20 p-5"><h3 className="font-bold text-2xl mb-2">{result.title}</h3><p className="text-gray-300">{result.strategicObjective}</p></div>
+                <div className="rounded-xl bg-primary/10 border border-primary/20 p-5"><h3 className="font-bold text-2xl mb-2">{result.title}</h3><p className="text-gray-300">{result.strategicObjective}</p>{result.officeStyleApplied && <p className="mt-2 text-xs font-semibold text-primary">Escrita no estilo do seu escritório</p>}</div>
                 <ResultBlock title="Tese Central"><p>{result.mainThesis}</p></ResultBlock>
                 <ResultList icon={<AlertTriangle className="text-red-400" />} title="Pontos Fracos a Defender" items={result.weakPointsToDefend} prefix="❌" />
                 <ResultBlock title="Estrutura da Peça"><div className="space-y-4">{(result.structure || []).map((section: any, index: number) => (<div key={index} className="rounded-xl bg-[#0f0f15] border border-white/5 p-4"><h4 className="font-bold mb-1">{index + 1}. {section.section}</h4><p className="text-sm text-gray-400 mb-3">{section.purpose}</p><p className="text-gray-300 whitespace-pre-line">{section.content}</p></div>))}</div></ResultBlock>

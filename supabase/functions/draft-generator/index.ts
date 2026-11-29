@@ -1,7 +1,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireUser } from "../_shared/requireUser.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { styleInstructions } from "../_shared/officeStyle.ts";
 
-// Espelho da produção (versão 11), copiado em 2026-11-25. Sem mudanças de lógica.
+// Espelho da produção (versão 11), copiado em 2026-11-25.
+// 2026-11-28: segue o estilo do escritório (office_style_profiles) quando o advogado cadastrou
+// peças de referência e não desligou a opção (body.useOfficeStyle === false desliga).
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -117,6 +121,17 @@ Deno.serve(async (req) => {
 
     const profile = getDraftProfile(draftType);
 
+    let officeStyle = "";
+    if (body.useOfficeStyle !== false) {
+      try {
+        const admin = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", { auth: { persistSession: false } });
+        const { data: style } = await admin.from("office_style_profiles").select("profile,enabled").eq("user_id", auth.userId).maybeSingle();
+        if (style?.enabled && style.profile) officeStyle = styleInstructions(style.profile);
+      } catch (error) {
+        console.error("draft-generator style", error instanceof Error ? error.message : String(error));
+      }
+    }
+
     const prompt = `
 Você é o NexJud Draft Generator™, uma IA para gerar minutas jurídicas estratégicas para advogados brasileiros.
 
@@ -135,7 +150,10 @@ ${focus || "Defender os pontos fracos identificados pelo Red Team e fortalecer a
 Caso:
 ${caseText}
 
-Regras:
+${officeStyle ? `Estilo do escritório (escreva o "content" de cada seção como este escritório escreve; os dados do caso vêm do caso acima, nunca do estilo):
+${officeStyle}
+
+` : ""}Regras:
 - Não invente jurisprudência específica.
 - Não cite número de processo inexistente.
 - Não substitua revisão do advogado.
@@ -203,7 +221,7 @@ Responda SOMENTE JSON válido, sem markdown:
     const clean = text.replace(/```json/g, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(clean);
 
-    return Response.json(parsed, { headers: corsHeaders });
+    return Response.json({ ...parsed, officeStyleApplied: Boolean(officeStyle) }, { headers: corsHeaders });
   } catch (error) {
     return Response.json(
       {

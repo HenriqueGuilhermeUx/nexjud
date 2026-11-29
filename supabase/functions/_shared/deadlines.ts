@@ -164,7 +164,12 @@ export function detectArea(input: Pick<DeadlineInput, "court" | "judgingBody" | 
 
 type Probable = { label: string; days: number; unit: DeadlineUnit }
 
-function probableFor(kind: string, area: DeadlineArea): Probable[] {
+/** A publicação manda a parte fazer algo (manifestar-se, juntar, recolher custas…). */
+export function asksPartyToAct(text: string): boolean {
+  return /\b(manifest(e|em|ar)-se|manifestação|intime-se (a|o|as|os) (parte|autor|réu|ré|requerente|requerid|exequente|executad|embargante|embargad|apelante|apelad)|junte|juntar|recolh|apresent(e|ar)|especifi(que|car)|providenci|regularize|emende|comprove|indique|cumpra|diga|fale)/i.test(text)
+}
+
+function probableFor(kind: string, area: DeadlineArea, text = ""): Probable[] {
   const uteis = (label: string, days: number): Probable => ({ label, days, unit: "uteis" })
   const corridos = (label: string, days: number): Probable => ({ label, days, unit: "corridos" })
   if (kind === "sentenca") {
@@ -183,6 +188,11 @@ function probableFor(kind: string, area: DeadlineArea): Probable[] {
     if (area === "trabalho") return [uteis("Embargos de declaração (CLT art. 897-A)", 5)]
     if (area === "juizado") return [uteis("Embargos de declaração (Lei 9.099 art. 49)", 5)]
     return [uteis("Embargos de declaração (CPC art. 1.023)", 5), uteis("Agravo de instrumento, se cabível (CPC art. 1.015)", 15)]
+  }
+  // Despacho ou intimação que manda a parte agir, sem prazo escrito: prazo geral de 5 dias.
+  if (area !== "penal" && asksPartyToAct(text)) {
+    if (area === "trabalho") return [uteis("Prazo geral de 5 dias (CPC art. 218, § 3º, aplicado na Justiça do Trabalho)", 5)]
+    return [uteis("Prazo geral de 5 dias, se o juiz não fixou outro (CPC art. 218, § 3º)", 5)]
   }
   return []
 }
@@ -204,7 +214,12 @@ export function computeDeadline(input: DeadlineInput): DeadlineInfo | null {
     if (found.hours) caveats.push("Prazo em horas: conta-se minuto a minuto a partir da intimação. Confira o horário exato no tribunal.")
     options.push({ label, days: found.days, unit, basis: "texto" })
   }
-  for (const p of probableFor(String(input.kind || ""), area)) options.push({ ...p, basis: "provavel" })
+  const textOptions = options.length
+  for (const p of probableFor(String(input.kind || ""), area, input.text)) {
+    // O prazo geral só entra quando a publicação não traz nenhum prazo escrito.
+    if (textOptions && /Prazo geral/.test(p.label)) continue
+    options.push({ ...p, basis: "provavel" })
+  }
   if (!options.length) return null
 
   const unique = options.filter((o, i, arr) => arr.findIndex((x) => x.days === o.days && x.unit === o.unit) === i)

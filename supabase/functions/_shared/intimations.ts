@@ -41,16 +41,16 @@ export async function syncOab(admin: Any, row: OabRow, options: { dryRun?: boole
     return { oab: label, found: 0, inserted: 0, notified: 0, error: page.error }
   }
   if (options.dryRun) {
-    const first = page.items[0]
-    return {
-      oab: label,
-      found: page.items.length,
-      inserted: 0,
-      notified: 0,
-      sample: first
-        ? { date: first.date, court: first.court, kind: first.kind, documentType: first.documentType, deadline: computeDeadline({ availableDate: first.date, text: first.text, kind: first.kind, court: first.court, judgingBody: first.judgingBody, className: first.className }) }
-        : null,
+    // Só contagens: nenhum texto nem nome de parte sai do diagnóstico.
+    const kinds: Record<string, number> = {}
+    const bases: Record<string, number> = {}
+    for (const p of page.items) {
+      kinds[p.kind] = (kinds[p.kind] || 0) + 1
+      const d = computeDeadline({ availableDate: p.date, text: p.text, kind: p.kind, court: p.court, judgingBody: p.judgingBody, className: p.className })
+      const key = d ? d.basis : "sem_prazo"
+      bases[key] = (bases[key] || 0) + 1
     }
+    return { oab: label, found: page.items.length, inserted: 0, notified: 0, sample: { kinds, bases } }
   }
 
   const { data: cases } = await admin.from("legal_cases").select("id,title,process_number").eq("user_id", row.user_id).limit(2000)

@@ -71,6 +71,15 @@ describe("prazos contados a partir do DJEN", () => {
     expect(info?.caveats.join(" ")).toMatch(/em dobro/)
   })
 
+  it("intimação para a parte agir sem prazo escrito: prazo geral de 5 dias (CPC art. 218, § 3º)", () => {
+    const info = computeDeadline({ availableDate: "2026-11-27", text: "Ato ordinatório: manifeste-se a parte autora sobre a contestação.", kind: "outro", court: "TJSP" })
+    expect(info?.days).toBe(5)
+    expect(info?.label).toMatch(/218/)
+    const written = computeDeadline({ availableDate: "2026-11-27", text: "Manifeste-se a autora no prazo de 15 dias.", kind: "outro", court: "TJSP" })
+    expect(written?.days).toBe(15)
+    expect(written?.alternatives.some(a => /Prazo geral/.test(a.label))).toBe(false)
+  })
+
   it("sem data ou sem prazo identificável não inventa prazo", () => {
     expect(computeDeadline({ availableDate: null, text: "no prazo de 5 dias", kind: "despacho" })).toBeNull()
     expect(computeDeadline({ availableDate: "2026-11-27", text: "Vistos. Aguarde-se.", kind: "despacho" })).toBeNull()

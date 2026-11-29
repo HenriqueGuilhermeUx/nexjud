@@ -208,6 +208,23 @@ function IntimationsCard({ limit, title = "INTIMAÇÕES E PRAZOS" }: { limit?: n
   const [items, setItems] = useState<any[]>([])
   const [hasOab, setHasOab] = useState<boolean | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [uf, setUf] = useState("SP")
+  const [oabNumber, setOabNumber] = useState("")
+  const [adding, setAdding] = useState(false)
+
+  async function addOab() {
+    const uid = await getUserId()
+    const number = oabNumber.replace(/\D/g, "").replace(/^0+/, "")
+    const state = uf.trim().toUpperCase()
+    if (!uid || !/^[A-Z]{2}$/.test(state) || !number || number.length > 8) return Alert.alert("OAB", "Informe a UF (ex.: SP) e o número da OAB.")
+    setAdding(true)
+    const { error } = await supabase.from("lawyer_oabs").insert({ user_id: uid, uf: state, number })
+    if (error && error.code !== "23505") { setAdding(false); return Alert.alert("OAB", "Não foi possível cadastrar agora. Tente de novo.") }
+    await supabase.functions.invoke("oab-intimations", { body: {} })
+    setAdding(false)
+    setOabNumber("")
+    await load()
+  }
 
   async function load() {
     const uid = await getUserId()
@@ -229,7 +246,14 @@ function IntimationsCard({ limit, title = "INTIMAÇÕES E PRAZOS" }: { limit?: n
   if (hasOab === null) return null
   return <View style={styles.card}>
     <Text style={styles.eyebrow}>{title}</Text>
-    {!hasOab ? <Text style={styles.helper}>Cadastre sua OAB em “Meus processos” no site e trazemos todo dia as intimações em seu nome, com o prazo já contado.</Text>
+    {!hasOab ? <View style={{ gap: 8 }}>
+      <Text style={styles.helper}>Informe sua OAB e trazemos todo dia as intimações publicadas no Diário de Justiça Eletrônico Nacional em seu nome, com o prazo já contado.</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <TextInput style={[styles.input, { width: 70 }]} value={uf} onChangeText={t => setUf(t.toUpperCase().slice(0, 2))} autoCapitalize="characters" placeholder="UF" placeholderTextColor={colors.muted} />
+        <TextInput style={[styles.input, { flex: 1 }]} value={oabNumber} onChangeText={setOabNumber} keyboardType="number-pad" placeholder="Número da OAB" placeholderTextColor={colors.muted} />
+      </View>
+      <Button label={adding ? "Buscando intimações..." : "Acompanhar minha OAB"} onPress={addOab} disabled={adding} />
+    </View>
       : !items.length ? <Text style={styles.helper}>Nenhuma intimação em aberto. Avisamos por e-mail assim que sair a próxima.</Text>
       : items.map(i => {
         const n = i.due_date ? daysUntil(i.due_date) : null
@@ -813,9 +837,10 @@ function ProfileScreen({ navigation }: any) {
         <Menu label="Abrir Workspace" onPress={() => Linking.openURL(WEB_URL)} />
         <Menu label="Ferramentas avançadas" onPress={() => navigation.getParent()?.navigate("AdvancedTools")} />
       </> : null}
-      <View style={styles.card}>
-        <View style={styles.inline}><ShieldCheck color={activePaid || activeTrial ? colors.success : colors.warning} size={20} /><Text style={styles.cardTitle}>{Platform.OS === "ios" ? "Seu acesso" : "Sua assinatura"}</Text></View>
-        <Text style={styles.body}>{Platform.OS === "ios" ? "NexJud Companion" : subscription ? (planLabel[subscription.plan || ""] || subscription.plan || "Plano") : "NexJud"}</Text>
+      {/* iOS (App Review 3.1.1/3.1.3(f)): nada sobre planos, testes ou assinatura no app. */}
+      {Platform.OS !== "ios" ? <View style={styles.card}>
+        <View style={styles.inline}><ShieldCheck color={activePaid || activeTrial ? colors.success : colors.warning} size={20} /><Text style={styles.cardTitle}>Sua assinatura</Text></View>
+        <Text style={styles.body}>{subscription ? (planLabel[subscription.plan || ""] || subscription.plan || "Plano") : "NexJud"}</Text>
         <Text style={styles.helper}>{statusLabel}</Text>
         {subscription?.status === "trialing" && subscription.trial_end
           ? <Text style={styles.helper}>Fim do teste: {new Date(subscription.trial_end).toLocaleDateString("pt-BR")}</Text> : null}
@@ -824,10 +849,10 @@ function ProfileScreen({ navigation }: any) {
         {activePaid && !subscription?.current_period_end
           ? <Text style={styles.helper}>Cadastro anterior sem data de vencimento; situação em revisão, sem alteração automática.</Text> : null}
         <Button label="Atualizar status da assinatura" onPress={loadProfileAndPlan} secondary />
-        {Platform.OS !== "ios" ? <Text style={styles.helper}>O plano só é ativado após confirmação do pagamento no servidor. Este aplicativo não realiza cobranças.</Text> : null}
-      </View>
+        <Text style={styles.helper}>O plano só é ativado após confirmação do pagamento no servidor. Este aplicativo não realiza cobranças.</Text>
+      </View> : null}
       {Platform.OS === "ios" ? <>
-        <Text style={styles.helper}>Este aplicativo é gratuito e complementar ao NexJud Workspace. Não permite compras, contratação nem alterações comerciais.</Text>
+        <Text style={styles.helper}>Aplicativo gratuito para acessar sua conta NexJud. Não há compras neste aplicativo.</Text>
         <Menu label="Privacidade e IA · Revogar autorização de envio à OpenAI" onPress={revokeIosAiConsent} />
       </> : <Text style={styles.helper}>Planos e assinaturas são administrados fora deste aplicativo. Aqui você consulta apenas a situação da sua conta.</Text>}
       <Menu label="Política de Privacidade" onPress={() => open("/privacy")} />

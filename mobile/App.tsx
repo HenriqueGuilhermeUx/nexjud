@@ -10,6 +10,7 @@ import {
   RefreshControl,
   SafeAreaView,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -176,6 +177,77 @@ function LoginScreen() {
   )
 }
 
+const brDate = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "")
+
+function daysUntil(iso: string) {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
+  const t = new Date()
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) / 86_400_000)
+}
+
+function calendarUrl(title: string, iso: string, details: string) {
+  const day = iso.slice(0, 10).replace(/-/g, "")
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
+  const next = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10).replace(/-/g, "")
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&dates=${day}/${next}&details=${encodeURIComponent(details)}`
+}
+
+// Mensagem para o cliente: a IA escreve, o advogado revisa no WhatsApp/e-mail pelo menu de compartilhar.
+async function shareClientMessage(source: { intimationId?: string; noticeId?: string; caseId?: string | null }) {
+  const { data, error } = await supabase.functions.invoke("client-update", { body: source })
+  if (error || !data?.message) {
+    let text = "Não foi possível escrever a mensagem agora."
+    try { const body = await (error as any)?.context?.json?.(); if (typeof body?.error === "string") text = body.error } catch { /* padrão */ }
+    return Alert.alert("Mensagem para o cliente", text)
+  }
+  await Share.share({ message: String(data.message), title: String(data.subject || "Atualização do seu processo") })
+}
+
+// Intimações em nome da OAB do advogado (DJEN), com o prazo contado.
+function IntimationsCard({ limit, title = "INTIMAÇÕES E PRAZOS" }: { limit?: number; title?: string }) {
+  const [items, setItems] = useState<any[]>([])
+  const [hasOab, setHasOab] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  async function load() {
+    const uid = await getUserId()
+    if (!uid) return
+    const [o, i] = await Promise.all([
+      supabase.from("lawyer_oabs").select("id", { count: "exact", head: true }).eq("user_id", uid),
+      supabase.from("oab_intimations").select("id,process_number,case_id,court,document_type,due_date,link,deadline").eq("user_id", uid).eq("status", "open").order("due_date", { ascending: true, nullsFirst: false }).limit(limit || 50),
+    ])
+    setHasOab((o.count || 0) > 0)
+    setItems(i.data || [])
+  }
+  useEffect(() => { load() }, [])
+
+  async function done(id: string) {
+    await supabase.from("oab_intimations").update({ status: "done", done_at: new Date().toISOString() }).eq("id", id)
+    setItems(list => list.filter(i => i.id !== id))
+  }
+
+  if (hasOab === null) return null
+  return <View style={styles.card}>
+    <Text style={styles.eyebrow}>{title}</Text>
+    {!hasOab ? <Text style={styles.helper}>Cadastre sua OAB em “Meus processos” no site e trazemos todo dia as intimações em seu nome, com o prazo já contado.</Text>
+      : !items.length ? <Text style={styles.helper}>Nenhuma intimação em aberto. Avisamos por e-mail assim que sair a próxima.</Text>
+      : items.map(i => {
+        const n = i.due_date ? daysUntil(i.due_date) : null
+        const urgent = n !== null && n <= 3
+        return <View key={i.id} style={[styles.rowCard, { flexDirection: "column", alignItems: "stretch" }, urgent && { borderColor: colors.warning }]}>
+          <Text style={styles.cardTitle}>{i.document_type || "Intimação"} · {i.process_number}</Text>
+          <Text style={[styles.body, urgent && { color: colors.warning }]}>{i.due_date ? `Prazo até ${brDate(i.due_date)}${n !== null ? (n < 0 ? " (vencido)" : n === 0 ? " (hoje)" : ` (em ${n} dias)`) : ""}` : "Sem prazo no texto: confira no tribunal"}{i.deadline?.label ? ` · ${i.deadline.label}` : ""}</Text>
+          <View style={styles.chipRow}>
+            {i.due_date ? <Pressable onPress={() => Linking.openURL(calendarUrl(`Prazo: ${i.deadline?.label || "intimação"} · ${i.process_number || ""}`, i.due_date, "Prazo contado pelo NexJud. Confirme no sistema do tribunal."))}><Text style={styles.linkTextSmall}>Agenda</Text></Pressable> : null}
+            {i.link ? <Pressable onPress={() => Linking.openURL(i.link)}><Text style={styles.linkTextSmall}>Ver no tribunal</Text></Pressable> : null}
+            <Pressable disabled={busy === i.id} onPress={async () => { setBusy(i.id); await shareClientMessage({ intimationId: i.id, caseId: i.case_id }); setBusy(null) }}><Text style={styles.linkTextSmall}>{busy === i.id ? "Escrevendo…" : "Avisar cliente"}</Text></Pressable>
+            <Pressable onPress={() => done(i.id)}><Text style={[styles.linkTextSmall, { color: colors.success }]}>Cumprida</Text></Pressable>
+          </View>
+        </View>
+      })}
+  </View>
+}
+
 function HomeScreen({ navigation }: any) {
   const [profile, setProfile] = useState<any>(null)
   const [cases, setCases] = useState<any[]>([])
@@ -189,7 +261,7 @@ function HomeScreen({ navigation }: any) {
     setRefreshing(true)
     const uid = await getUserId()
     if (!uid) return setRefreshing(false)
-    const updates = await supabase.from("automation_notifications").select("id,title,message,priority,metadata,read_at,created_at").eq("user_id", uid).eq("type", "process_movement").is("read_at", null).order("created_at", { ascending: false }).limit(5)
+    const updates = await supabase.from("automation_notifications").select("id,case_id,title,message,priority,metadata,read_at,created_at").eq("user_id", uid).eq("type", "process_movement").is("read_at", null).order("created_at", { ascending: false }).limit(5)
     setNotices(updates.data || [])
     const [p, c, d, h, n] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
@@ -234,11 +306,14 @@ function HomeScreen({ navigation }: any) {
         <Pressable style={styles.iconButton} onPress={() => navigation.navigate("Agenda")}><Bell color={colors.text} size={21} /></Pressable>
       </View>
 
+      <IntimationsCard limit={3} />
+
       <View style={styles.card}>
         <Text style={styles.eyebrow}>MEUS PROCESSOS</Text>
         {notices.length ? notices.map((n: any) => <Pressable key={n.id} style={styles.rowCard} onPress={() => n.metadata?.process_number && navigation.getParent()?.navigate("CourtAnalysis", { cnj: String(n.metadata.process_number) })}>
           <Bell color={n.priority === "critical" || n.priority === "high" ? colors.warning : colors.primary} size={18} />
-          <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{n.title}</Text><Text style={styles.body}>{String(n.message || "").split("\n").slice(0, 2).join("\n")}</Text></View>
+          <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{n.title}</Text><Text style={styles.body}>{String(n.message || "").split("\n").slice(0, 2).join("\n")}</Text>
+            <Pressable onPress={() => shareClientMessage({ noticeId: n.id, caseId: n.case_id })}><Text style={styles.linkTextSmall}>Avisar cliente</Text></Pressable></View>
         </Pressable>) : <Text style={styles.helper}>Nenhuma novidade nova. Acompanhamos o DJEN todos os dias e avisamos por e-mail o que mudar.</Text>}
       </View>
 
@@ -490,7 +565,8 @@ function AgendaScreen() {
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.page}>
-      <ScreenTitle eyebrow="AGENDA JURÍDICA" title="Prazos, audiências e tarefas" subtitle="Organize o dia e vincule cada compromisso à sua rotina jurídica." />
+      <ScreenTitle eyebrow="AGENDA JURÍDICA" title="Prazos, audiências e tarefas" subtitle="Intimações da sua OAB com o prazo contado, e seus compromissos." />
+      <IntimationsCard title="PRAZOS DAS INTIMAÇÕES" />
       <View style={styles.card}>
         <TextInput style={styles.input} placeholder="Novo compromisso" placeholderTextColor={colors.muted} value={title} onChangeText={setTitle} />
         <TextInput style={styles.input} placeholder="AAAA-MM-DD" placeholderTextColor={colors.muted} value={date} onChangeText={setDate} />

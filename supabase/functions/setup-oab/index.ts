@@ -54,6 +54,16 @@ async function importCases(admin: any, userId: string, oabRaw: string, cases: an
   return rows.length;
 }
 
+// deno-lint-ignore no-explicit-any
+async function registerOab(admin: any, userId: string, uf: string, number: string) {
+  const clean = number.replace(/^0+/, "");
+  if (!/^\d{1,8}$/.test(clean)) return;
+  const { count } = await admin.from("lawyer_oabs").select("id", { count: "exact", head: true }).eq("user_id", userId);
+  if ((count || 0) >= 5) return;
+  const { error } = await admin.from("lawyer_oabs").upsert({ user_id: userId, uf, number: clean }, { onConflict: "user_id,uf,number", ignoreDuplicates: true });
+  if (error) console.error("setup-oab register", error.message);
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -230,6 +240,8 @@ Deno.serve(async (req) => {
     const admin = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", {
       auth: { persistSession: false },
     });
+    // A OAB passa a ser acompanhada no DJEN (intimações e prazos), gratuitamente.
+    await registerOab(admin, auth.userId, oab.uf, oab.number);
     const oabKey = await sha256(`${oab.uf}|${oab.number}`);
     const { data: cached } = await admin
       .from("oab_lookup_cache")

@@ -10,6 +10,8 @@ const ALLOWED: Record<string, RegExp> = {
   siglaTribunal: /^[A-Z0-9]{2,8}$/,
   orgaoId: /^\d{1,12}$/,
   texto: /^[\p{L}\p{N} ]{2,60}$/u,
+  numeroOab: /^\d{1,8}$/,
+  ufOab: /^[A-Z]{2}$/,
   dataDisponibilizacaoInicio: /^\d{4}-\d{2}-\d{2}$/,
   dataDisponibilizacaoFim: /^\d{4}-\d{2}-\d{2}$/,
   pagina: /^\d{1,3}$/,
@@ -39,7 +41,8 @@ Deno.serve(async (req) => {
     if (!rule || typeof value !== "string" || !rule.test(value)) return json(400, { error: "invalid_param", param: key })
     url.searchParams.set(key, value)
   }
-  if (!url.searchParams.get("numeroProcesso") && !url.searchParams.get("orgaoId")) return json(400, { error: "missing_filter" })
+  const hasOab = Boolean(url.searchParams.get("numeroOab") && url.searchParams.get("ufOab"))
+  if (!url.searchParams.get("numeroProcesso") && !url.searchParams.get("orgaoId") && !hasOab) return json(400, { error: "missing_filter" })
 
   try {
     const upstream = await fetch(url, {

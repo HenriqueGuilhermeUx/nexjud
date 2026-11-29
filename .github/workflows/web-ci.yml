@@ -92,5 +92,8 @@ jobs:
       - name: Edge function auth headers regression
         run: npx vitest run src/lib/functionAuth.test.ts src/lib/knowledgeFiles.test.ts src/navigation/toolCatalog.test.ts src/intelligence/cnjCourt.test.ts src/intelligence/freeProcessLookup.test.ts src/intelligence/djenDossier.test.ts src/intelligence/dnaSuggestedTheses.test.ts
 
+      - name: Intimations deadlines, client message, case file reader and office style
+        run: npx vitest run src/intelligence/intimationsAndClientTools.test.ts
+
       - name: Vite build
         run: npx vite build

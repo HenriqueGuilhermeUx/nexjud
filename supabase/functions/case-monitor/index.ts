@@ -3,6 +3,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2"
 import { formatCnj, onlyDigits } from "../_shared/cnj.ts"
 import { djenByProcess, type DjenPublication } from "../_shared/djen.ts"
 import { escavadorGet, escavadorPost } from "../_shared/escavador.ts"
+import { computeDeadline, describeDeadline, type DeadlineInfo } from "../_shared/deadlines.ts"
+import { syncOab, type OabRow } from "../_shared/intimations.ts"
 
 // Monitor de processos e resumo por e-mail.
 // Chamado pelo agendador da Netlify (netlify/functions/monitor-schedule.mjs) com o header
@@ -15,6 +17,8 @@ import { escavadorGet, escavadorPost } from "../_shared/escavador.ts"
 //      movimentações (R$ 0,05) e registra as novas.
 //   3. Para o que é novo: a IA explica em português simples e sugere o próximo passo;
 //      cria a notificação no app (automation_notifications).
+// job "intimations" (de manhã): intimações no DJEN em nome das OABs acompanhadas (lawyer_oabs),
+//   com prazo calculado (_shared/deadlines.ts) e aviso no app e no e-mail.
 // job "digest" (1x por dia): um e-mail por usuário com as notificações ainda não enviadas.
 //
 // Monitora casos de usuários em teste ou assinantes, até 100 processos por usuário.
@@ -28,7 +32,7 @@ const APP_URL = "https://nexjudsolucoes.com.br"
 // deno-lint-ignore no-explicit-any
 type Any = any
 
-type NewItem = { fingerprint: string; date: string | null; name: string; text: string; link: string | null; source: "djen" | "escavador"; kind?: string }
+type NewItem = { fingerprint: string; date: string | null; name: string; text: string; link: string | null; source: "djen" | "escavador"; kind?: string; deadline?: DeadlineInfo | null }
 
 const json = (status: number, body: unknown) => Response.json(body, { status })
 
@@ -129,6 +133,8 @@ function fromDjen(p: DjenPublication): NewItem {
     link: p.link,
     source: "djen",
     kind: p.kind,
+    // Prazo contado pela data de disponibilização (substitui a estimativa da IA).
+    deadline: computeDeadline({ availableDate: p.date, text: p.text, kind: p.kind, court: p.court, judgingBody: p.judgingBody, className: p.className, documentType: p.documentType }),
   }
 }
 
@@ -229,6 +235,7 @@ async function checkCases(admin: Any, body: Any) {
 
       for (const n of novel) {
         const e = explained.get(n.fingerprint)
+        if (e && n.deadline) e.deadline = `${describeDeadline(n.deadline)}. Confirme no sistema do tribunal`
         const { error: insErr } = await admin.from("legal_process_movement_events").insert({
           user_id: c.user_id,
           case_id: c.id,
@@ -254,7 +261,7 @@ async function checkCases(admin: Any, body: Any) {
           title: `${c.title || formatCnj(cnj)}: ${n.name}`.slice(0, 200),
           message: [e.summary, e.action ? `Próximo passo: ${e.action}` : "", e.deadline ? `Prazo: ${e.deadline}` : ""].filter(Boolean).join("\n"),
           action_url: `/dashboard/decision-intelligence?cnj=${cnj}`,
-          metadata: { source: n.source, link: n.link, process_number: formatCnj(cnj), date: n.date, deadline: e.deadline },
+          metadata: { source: n.source, link: n.link, process_number: formatCnj(cnj), date: n.date, deadline: e.deadline, due_date: n.deadline?.dueDate ?? null },
           status: "pending",
         })
         summary.notifications++
@@ -269,6 +276,32 @@ async function checkCases(admin: Any, body: Any) {
     await new Promise((r) => setTimeout(r, 1500)) // respeita o limite do DJEN
   }
   return summary
+}
+
+const MAX_OABS_PER_RUN = 30
+
+async function checkIntimations(admin: Any, body: Any) {
+  const limit = Math.max(1, Math.min(MAX_OABS_PER_RUN, Number(body.limit) || MAX_OABS_PER_RUN))
+  const cutoff = new Date(Date.now() - RECHECK_HOURS * 3600_000).toISOString()
+  const { data: oabs, error } = await admin
+    .from("lawyer_oabs")
+    .select("id,user_id,uf,number,initialized_at,last_checked_at")
+    .or(`last_checked_at.is.null,last_checked_at.lt.${cutoff}`)
+    .order("last_checked_at", { ascending: true, nullsFirst: true })
+    .limit(200)
+  if (error) throw error
+  const userIds = [...new Set((oabs || []).map((o: Any) => o.user_id))]
+  const { data: profiles } = userIds.length
+    ? await admin.from("profiles").select("id,is_premium,subscription_status,premium_until,trial_ends_at").in("id", userIds)
+    : { data: [] }
+  const okUsers = new Set((profiles || []).filter(eligible).map((p: Any) => p.id))
+  const batch = (oabs || []).filter((o: Any) => okUsers.has(o.user_id)).slice(0, limit) as OabRow[]
+  const results = []
+  for (const row of batch) {
+    results.push(await syncOab(admin, row))
+    await new Promise((r) => setTimeout(r, 1500)) // respeita o limite do DJEN
+  }
+  return { oabs: results.length, notified: results.reduce((n, r) => n + r.notified, 0), inserted: results.reduce((n, r) => n + r.inserted, 0), errors: results.filter((r) => r.error).map((r) => `${r.oab}: ${r.error}`) }
 }
 
 function escapeHtml(v: string) {
@@ -287,7 +320,7 @@ async function sendDigests(admin: Any) {
     .select("id,user_id,title,message,priority,metadata,action_url,created_at")
     .eq("status", "pending")
     .is("sent_at", null)
-    .eq("type", "process_movement")
+    .in("type", ["process_movement", "intimation"])
     .order("created_at", { ascending: true })
     .limit(1000)
   if (error) throw error
@@ -300,7 +333,9 @@ async function sendDigests(admin: Any) {
   let sent = 0
   const failures: string[] = []
   for (const profile of profiles || []) {
-    const list = (byUser.get(profile.id) || []).sort((a, b) => (order[a.priority] ?? 9) - (order[b.priority] ?? 9))
+    const list = (byUser.get(profile.id) || []).sort((a, b) =>
+      (order[a.priority] ?? 9) - (order[b.priority] ?? 9) ||
+      String(a.metadata?.due_date || "9999").localeCompare(String(b.metadata?.due_date || "9999")))
     if (!profile.email || !list.length) continue
     const first = String(profile.name || "").split(" ")[0] || "Olá"
     const urgent = list.filter((n) => n.priority === "critical" || n.priority === "high").length
@@ -355,8 +390,28 @@ Deno.serve(async (req) => {
   if (!sameSecret(req.headers.get("x-nexjud-secret") || "", expected)) return json(401, { error: "unauthorized" })
   const body = await req.json().catch(() => ({}))
   try {
-    if (body.job === "digest") return json(200, { ok: true, ...(await sendDigests(admin)) })
-    return json(200, { ok: true, ...(await checkCases(admin, body)) })
+    // O agendador da Netlify encerra a chamada em ~30 s: as tarefas longas seguem em segundo plano.
+    const background = body.background !== false
+    const run = async (name: string, task: () => Promise<unknown>) => {
+      if (!background) return json(200, { ok: true, ...(await task() as Record<string, unknown>) })
+      const work = task()
+        .then((r) => console.log(`case-monitor ${name}`, JSON.stringify(r).slice(0, 800)))
+        .catch((e) => console.error(`case-monitor ${name}`, e instanceof Error ? e.message : String(e)))
+      const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
+      if (runtime) runtime.waitUntil(work)
+      else await work
+      return json(202, { ok: true, accepted: name })
+    }
+    if (body.job === "digest") return await run("digest", () => sendDigests(admin))
+    if (body.job === "intimations") return await run("intimations", () => checkIntimations(admin, body))
+    if (body.job === "probe-oab") {
+      // Diagnóstico: consulta o DJEN para uma OAB sem gravar nada (só contagem e um exemplo de prazo).
+      const uf = String(body.uf || "").toUpperCase()
+      const number = String(body.number || "").replace(/\D/g, "")
+      if (!/^[A-Z]{2}$/.test(uf) || !/^\d{1,8}$/.test(number)) return json(400, { error: "invalid_oab" })
+      return json(200, { ok: true, ...(await syncOab(admin, { id: "probe", user_id: "probe", uf, number, initialized_at: null, last_checked_at: null }, { dryRun: true })) })
+    }
+    return await run("check", () => checkCases(admin, body))
   } catch (error) {
     console.error("case-monitor", error instanceof Error ? error.message : String(error))
     return json(500, { error: "monitor_failed" })

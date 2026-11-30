@@ -12,6 +12,8 @@ import { getSupabase } from "@/lib/supabase"
 import { paidEntitlementCurrent } from "@/services/paidEntitlement"
 import ClientMessageDialog, { type ClientMessageSource } from "@/components/ClientMessageDialog"
 import { daysUntil, googleCalendarUrl } from "@/lib/calendarLinks"
+import { invokeFunction } from "@/lib/invokeFunction"
+import { formatCnpjInput, RISK_TEXT, type DossierResponse } from "@/lib/companyDossier"
 
 const colors = {
   bg: "#080A10",
@@ -293,6 +295,60 @@ function IntimationsPWA({ userId, limit, title = "INTIMAÇÕES E PRAZOS" }: { us
   </ShellCard>
 }
 
+function DebtorsPWA({ userId, navigate }: { userId: string; navigate: (path: string) => void }) {
+  const [cnpj, setCnpj] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [result, setResult] = useState<DossierResponse | null>(null)
+  const [alerts, setAlerts] = useState<{ id: string; title: string; message: string; priority: string }[]>([])
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })
+
+  useEffect(() => {
+    void getSupabase().from("automation_notifications").select("id,title,message,priority").eq("user_id", userId).eq("type", "debtor_alert").is("read_at", null).order("created_at", { ascending: false }).limit(3)
+      .then(({ data }) => setAlerts((data as typeof alerts) || []))
+  }, [userId])
+
+  async function search(e: FormEvent) {
+    e.preventDefault()
+    setError("")
+    setLoading(true)
+    const { data, error: err } = await invokeFunction<DossierResponse>("cnpj-dossier", { cnpj })
+    setLoading(false)
+    if (err) setError(err)
+    else setResult(data)
+  }
+  async function monitor() {
+    if (!result) return
+    const { error: err } = await invokeFunction("debtor-monitor", { action: "add", cnpj: result.dossier.cnpj })
+    if (err) setError(err)
+    else setResult({ ...result, monitored: true })
+  }
+
+  const d = result?.dossier
+  return <ShellCard>
+    <p className="text-[12px] font-extrabold tracking-[0.13em]" style={{ color: colors.primary }}>A EMPRESA PAGA?</p>
+    <p className="mt-1 text-sm leading-6" style={{ color: colors.text }}>Antes de processar, veja processos, execuções fiscais e recuperação judicial do CNPJ.</p>
+    {alerts.map(a => <div key={a.id} className="mt-3 rounded-[14px] border p-3" style={{ borderColor: a.priority === "critical" || a.priority === "high" ? colors.warning : colors.border, background: colors.cardAlt }}>
+      <p className="text-sm font-bold" style={{ color: colors.text }}>{a.title}</p>
+      <p className="mt-1 text-xs whitespace-pre-line" style={{ color: colors.text }}>{a.message}</p>
+    </div>)}
+    <form onSubmit={search} className="mt-3 flex gap-2">
+      <input className="nexjud-pwa-input flex-1 rounded-[15px] border px-4 py-3" style={{ background: colors.cardAlt, borderColor: colors.border, color: colors.text }} inputMode="numeric" placeholder="CNPJ da empresa" aria-label="CNPJ da empresa" value={cnpj} onChange={e => setCnpj(formatCnpjInput(e.target.value))} />
+      <button type="submit" disabled={loading} className="rounded-[15px] px-4 text-sm font-extrabold text-white disabled:opacity-60" style={{ background: colors.primary }}>{loading ? "..." : "Ver"}</button>
+    </form>
+    {error && <p className="mt-2 text-sm" style={{ color: colors.warning }}>{error}</p>}
+    {d && <div className="mt-3 rounded-[14px] border p-3 space-y-1" style={{ borderColor: colors.border, background: colors.cardAlt, color: colors.text }}>
+      <p className="text-sm font-bold">{d.company.name || formatCnpjInput(d.cnpj)} · {RISK_TEXT[d.risk.level].short}</p>
+      <p className="text-xs">{d.asDefendant.count} processos como ré ({d.asDefendant.active} ativos{d.asDefendant.value ? `, ${brl(d.asDefendant.value)}` : ""}) · {d.fiscal.active} execuções fiscais ativas · {d.collections.active} cobranças ativas{d.insolvency.length ? " · recuperação judicial/falência" : ""}</p>
+      <p className="text-xs" style={{ color: colors.muted }}>{d.risk.reasons[0]}</p>
+      <div className="flex flex-wrap gap-3 pt-1 text-xs font-bold">
+        <button type="button" className="underline" style={{ color: colors.primary }} onClick={() => navigate("/dashboard/devedores")}>Dossiê completo</button>
+        <button type="button" disabled={result?.monitored} className="underline disabled:no-underline" style={{ color: result?.monitored ? colors.success : colors.primary }} onClick={() => { void monitor() }}>{result?.monitored ? "Monitorado" : "Monitorar devedor"}</button>
+      </div>
+    </div>}
+  </ShellCard>
+}
+
 function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: string) => void }) {
   const [profile, setProfile] = useState<any>(null)
   const [cases, setCases] = useState<any[]>([])
@@ -349,6 +405,8 @@ function HomeScreenPWA({ userId, navigate }: { userId: string; navigate: (path: 
     </div>
 
     <IntimationsPWA userId={userId} limit={3} />
+
+    <DebtorsPWA userId={userId} navigate={navigate} />
 
     <ShellCard>
       <p className="text-[12px] font-extrabold tracking-[0.13em]" style={{ color: colors.primary }}>MEUS PROCESSOS</p>

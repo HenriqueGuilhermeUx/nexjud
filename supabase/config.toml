@@ -183,3 +183,9 @@ verify_jwt = true
 
 [functions.office-style]
 verify_jwt = true
+
+[functions.cnpj-dossier]
+verify_jwt = true
+
+[functions.debtor-monitor]
+verify_jwt = true

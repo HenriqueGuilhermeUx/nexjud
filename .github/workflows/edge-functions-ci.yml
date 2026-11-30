@@ -45,6 +45,11 @@ jobs:
             supabase/functions/_shared/intimations.ts \
             supabase/functions/_shared/openai.ts \
             supabase/functions/_shared/officeStyle.ts \
+            supabase/functions/_shared/companyRisk.ts \
+            supabase/functions/_shared/companyAnalysis.ts \
+            supabase/functions/_shared/debtors.ts \
+            supabase/functions/cnpj-dossier/index.ts \
+            supabase/functions/debtor-monitor/index.ts \
             supabase/functions/oab-intimations/index.ts \
             supabase/functions/client-update/index.ts \
             supabase/functions/case-file-analysis/index.ts \
@@ -79,7 +84,7 @@ jobs:
       - name: Every function that spends money requires login
         run: |
           set -e
-          for fn in oab-intimations client-update case-file-analysis office-style process-check datajud-search decision-intelligence red-team super-responder rapid-api generate-embedding strategic-report setup-oab judge-simulator draft-generator red-team-simulator board-report-ai litigation-strategy-ai one-click-ai opponent-intelligence-ai partner-council-ai strategic-analysis tribunal-heatmap-ai war-room-ai; do
+          for fn in cnpj-dossier debtor-monitor oab-intimations client-update case-file-analysis office-style process-check datajud-search decision-intelligence red-team super-responder rapid-api generate-embedding strategic-report setup-oab judge-simulator draft-generator red-team-simulator board-report-ai litigation-strategy-ai one-click-ai opponent-intelligence-ai partner-council-ai strategic-analysis tribunal-heatmap-ai war-room-ai; do
             file="supabase/functions/$fn/index.ts"
             grep -q 'requireUser(req' "$file" || { echo "::error file=$file::$fn não chama requireUser"; exit 1; }
             grep -A1 "^\[functions\.$fn\]" supabase/config.toml | grep -q 'verify_jwt = true' || { echo "::error::$fn sem verify_jwt = true no config.toml"; exit 1; }

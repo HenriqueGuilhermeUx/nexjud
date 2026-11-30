@@ -16,7 +16,9 @@ export function escavadorConfigured(): boolean {
 export async function escavadorGet<T = unknown>(path: string, params?: Record<string, string | number | undefined>): Promise<EscavadorResult<T>> {
   const key = Deno.env.get("ESCAVADOR_API_KEY") || ""
   if (!key) return { ok: false, status: 0, error: "escavador_not_configured", credits: 0 }
-  const url = new URL(`${BASE}${path}`)
+  // Aceita o link de paginação (links.next) devolvido pela própria API, só do mesmo host.
+  const url = path.startsWith("https://") ? new URL(path) : new URL(`${BASE}${path}`)
+  if (url.host !== "api.escavador.com") return { ok: false, status: 0, error: "escavador_bad_url", credits: 0 }
   for (const [name, value] of Object.entries(params || {})) {
     if (value !== undefined && value !== "") url.searchParams.set(name, String(value))
   }
@@ -61,5 +63,23 @@ export async function escavadorPost<T = unknown>(path: string, body: Record<stri
   } catch (error) {
     const timedOut = error instanceof DOMException && error.name === "TimeoutError"
     return { ok: false, status: 0, error: timedOut ? "escavador_timeout" : "escavador_unreachable", credits: 0 }
+  }
+}
+
+/** DELETE (ex.: remover monitoramento). */
+export async function escavadorDelete(path: string): Promise<EscavadorResult<null>> {
+  const key = Deno.env.get("ESCAVADOR_API_KEY") || ""
+  if (!key) return { ok: false, status: 0, error: "escavador_not_configured", credits: 0 }
+  try {
+    const response = await fetch(`${BASE}${path}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    await response.text()
+    if (!response.ok && response.status !== 404) return { ok: false, status: response.status, error: `escavador_${response.status}`, credits: 0 }
+    return { ok: true, status: response.status, data: null, credits: 0 }
+  } catch {
+    return { ok: false, status: 0, error: "escavador_unreachable", credits: 0 }
   }
 }

@@ -15,7 +15,7 @@ export default async () => {
   const secret = env('MONITOR_CRON_SECRET');
   if (!secret) return new Response('monitor_not_configured', { status: 503 });
   const hour = new Date().getUTCHours();
-  const jobs = hour === 10 ? ['check', 'digest'] : hour === 8 || hour === 9 ? ['intimations', 'check'] : ['check'];
+  const jobs = hour === 10 ? ['check', 'debtors', 'digest'] : hour === 8 || hour === 9 ? ['intimations', 'check'] : ['check'];
   const results = {};
   for (const job of jobs) {
     try {

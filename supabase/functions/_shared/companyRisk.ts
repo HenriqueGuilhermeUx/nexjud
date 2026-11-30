@@ -2,7 +2,7 @@
 // A fonte de processos fica atrás da interface LitigationProvider (companyAnalysis.ts): hoje
 // Escavador; para trocar (ex.: Predictus), implemente a interface e devolva em litigationProvider().
 
-import { escavadorDelete, escavadorGet, escavadorPost } from "./escavador.ts"
+import { escavadorDelete, escavadorGet, escavadorPost, type EscavadorResult } from "./escavador.ts"
 import { formatCnj, onlyDigits } from "./cnj.ts"
 import { formatCnpj, type CompanyProcess, type CompanyRegistry, type LitigationProvider, type Polo, type ProviderFetch } from "./companyAnalysis.ts"
 
@@ -67,7 +67,7 @@ export const escavadorProvider: LitigationProvider = {
     let next: string | null = null
     let pages = 0
     do {
-      const result = next
+      const result: EscavadorResult<Any> = next
         ? await escavadorGet<Any>(next)
         : await escavadorGet<Any>("/envolvido/processos", { cpf_cnpj: cnpj, limit: 100, ordem: "desc" })
       credits += result.credits
@@ -76,7 +76,7 @@ export const escavadorProvider: LitigationProvider = {
         if (!pages) return { ok: false, error: result.error, status: result.status, company: null, items: [], truncated: false, credits }
         break
       }
-      const data = result.data
+      const data: Any = result.data
       if (!company) {
         const found = data?.envolvido_encontrado || {}
         company = { name: found?.nome || null, total: Number(found?.quantidade_processos || 0) || 0 }

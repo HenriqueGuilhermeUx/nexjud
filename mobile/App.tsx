@@ -275,7 +275,7 @@ function IntimationsCard({ limit, title = "INTIMAÇÕES E PRAZOS" }: { limit?: n
 const RISK_LABEL: Record<string, string> = { baixo: "risco baixo", moderado: "risco moderado", alto: "risco alto", critico: "risco crítico" }
 const maskCnpj = (v: string) => v.replace(/\D/g, "").slice(0, 14).replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2")
 
-async function invokeWithMessage(name: string, body: unknown): Promise<{ data: any; error: string | null }> {
+async function invokeWithMessage(name: string, body: Record<string, unknown>): Promise<{ data: any; error: string | null }> {
   const { data, error } = await supabase.functions.invoke(name, { body })
   if (!error) return { data, error: null }
   let message = "Não foi possível concluir agora. Tente de novo em instantes."

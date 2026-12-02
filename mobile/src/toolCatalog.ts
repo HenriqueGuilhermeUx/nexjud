@@ -80,6 +80,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
       { path: "/dashboard/notifications", label: "Central de Alertas", description: "Movimentações, riscos e ações que exigem atenção.", icon: "bell" },
       { path: "/dashboard/meus-processos", label: "Meus processos", description: "Novidades de cada processo, com o próximo passo.", icon: "bell" },
       { path: "/dashboard/intimacoes", label: "Intimações e prazos", description: "Intimações no DJEN em nome da sua OAB, com o prazo contado e lembrete na agenda.", icon: "bell", badge: "NOVO" },
+      { path: "/dashboard/devedores", label: "A empresa paga? Devedores", description: "Dossiê do CNPJ antes de processar e alerta de execução fiscal, recuperação judicial ou novo processo do devedor.", icon: "search", badge: "NOVO" },
       { path: "/dashboard/legal-cases", label: "Casos e clientes", description: "Organize clientes, processos, riscos e estratégia.", icon: "database" },
       { path: "/dashboard/visao-geral", label: "Visão geral do escritório", description: "O painel completo com indicadores e atalhos.", icon: "sparkles" },
       { path: "/dashboard/live-dossier", label: "Dossiê vivo", description: "Fatos, provas, riscos e próximos passos de cada caso.", icon: "scale" },

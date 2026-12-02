@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { formatCnj } from "../_shared/cnj.ts"
+import { handleNewProcess } from "../_shared/debtors.ts"
 
 // Recebe os callbacks do Escavador (URL cadastrada no painel da API, página de callbacks):
 //   https://<projeto>.supabase.co/functions/v1/escavador-webhook?token=<ESCAVADOR_WEBHOOK_TOKEN>
@@ -28,6 +29,23 @@ Deno.serve(async (req) => {
   if (!sameSecret(token, expected)) return Response.json({ error: "unauthorized" }, { status: 401 })
 
   const raw = (await req.text()).slice(0, 2_000_000)
+
+  // Monitoramento de devedores: "novo_processo" de um monitoramento de novos processos (por CNPJ).
+  // Só usamos o id do monitoramento (tem que ser um dos nossos) e o número; a capa é buscada pela API.
+  let payload: Record<string, any> | null = null
+  try { payload = JSON.parse(raw) } catch { payload = null }
+  if (payload?.event === "novo_processo") {
+    const externalId = String(payload?.monitoramento?.id ?? "")
+    const number = String(payload?.processo?.numero_cnj ?? "")
+    if (!externalId || !number) return Response.json({ ok: true, matched: 0 })
+    const work = handleNewProcess(admin, "escavador", externalId, number, { court: payload?.processo?.tribunal?.sigla ?? payload?.processo?.tribunal ?? null, startedAt: payload?.processo?.data_inicio ?? null })
+      .then((r) => console.log("escavador-webhook novo_processo", JSON.stringify(r)))
+      .catch((e) => console.error("escavador-webhook novo_processo", e instanceof Error ? e.message : String(e)))
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
+    if (runtime) runtime.waitUntil(work)
+    else await work
+    return Response.json({ ok: true, accepted: true })
+  }
   const numbers = new Set<string>()
   for (const m of raw.matchAll(CNJ_RE)) numbers.add(m.slice(1).join(""))
   if (!numbers.size) return Response.json({ ok: true, matched: 0 })

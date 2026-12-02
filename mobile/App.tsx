@@ -272,6 +272,72 @@ function IntimationsCard({ limit, title = "INTIMAÇÕES E PRAZOS" }: { limit?: n
   </View>
 }
 
+const RISK_LABEL: Record<string, string> = { baixo: "risco baixo", moderado: "risco moderado", alto: "risco alto", critico: "risco crítico" }
+const maskCnpj = (v: string) => v.replace(/\D/g, "").slice(0, 14).replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2")
+
+async function invokeWithMessage(name: string, body: Record<string, unknown>): Promise<{ data: any; error: string | null }> {
+  const { data, error } = await supabase.functions.invoke(name, { body })
+  if (!error) return { data, error: null }
+  let message = "Não foi possível concluir agora. Tente de novo em instantes."
+  try { const payload = await (error as any)?.context?.json?.(); if (typeof payload?.error === "string") message = payload.error } catch { /* padrão */ }
+  return { data: null, error: message }
+}
+
+// "A empresa paga?": dossiê do CNPJ e monitoramento de devedores (Edge Functions cnpj-dossier e debtor-monitor).
+function DebtorsCard() {
+  const [cnpj, setCnpj] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<any>(null)
+  const [alerts, setAlerts] = useState<any[]>([])
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })
+
+  useEffect(() => {
+    (async () => {
+      const uid = await getUserId()
+      if (!uid) return
+      const { data } = await supabase.from("automation_notifications").select("id,title,message,priority").eq("user_id", uid).eq("type", "debtor_alert").is("read_at", null).order("created_at", { ascending: false }).limit(3)
+      setAlerts(data || [])
+    })()
+  }, [])
+
+  async function search() {
+    setLoading(true)
+    const { data, error } = await invokeWithMessage("cnpj-dossier", { cnpj })
+    setLoading(false)
+    if (error) return Alert.alert("Dossiê do CNPJ", error)
+    setResult(data)
+  }
+  async function monitor() {
+    const { error } = await invokeWithMessage("debtor-monitor", { action: "add", cnpj: result?.dossier?.cnpj })
+    if (error) return Alert.alert("Monitorar devedor", error)
+    setResult({ ...result, monitored: true })
+  }
+
+  const d = result?.dossier
+  return <View style={styles.card}>
+    <Text style={styles.eyebrow}>A EMPRESA PAGA?</Text>
+    <Text style={styles.helper}>Antes de processar, veja processos, execuções fiscais e recuperação judicial do CNPJ.</Text>
+    {alerts.map(a => <View key={a.id} style={[styles.rowCard, { flexDirection: "column", alignItems: "stretch" }, (a.priority === "critical" || a.priority === "high") && { borderColor: colors.warning }]}>
+      <Text style={styles.cardTitle}>{a.title}</Text>
+      <Text style={styles.body}>{a.message}</Text>
+    </View>)}
+    <View style={{ flexDirection: "row", gap: 8 }}>
+      <TextInput style={[styles.input, { flex: 1 }]} value={cnpj} onChangeText={t => setCnpj(maskCnpj(t))} keyboardType="number-pad" placeholder="CNPJ da empresa" placeholderTextColor={colors.muted} />
+    </View>
+    <Button label={loading ? "Consultando tribunais..." : "Ver dossiê"} onPress={search} disabled={loading} />
+    {d ? <View style={[styles.rowCard, { flexDirection: "column", alignItems: "stretch" }]}>
+      <Text style={styles.cardTitle}>{d.company?.name || maskCnpj(d.cnpj)} · {RISK_LABEL[d.risk?.level] || ""}</Text>
+      <Text style={styles.body}>{d.asDefendant.count} processos como ré ({d.asDefendant.active} ativos{d.asDefendant.value ? `, ${brl(d.asDefendant.value)}` : ""}) · {d.fiscal.active} execuções fiscais ativas · {d.collections.active} cobranças ativas · {d.labor.active} trabalhistas ativas{d.insolvency?.length ? " · recuperação judicial/falência" : ""}</Text>
+      {(d.risk?.reasons || []).slice(0, 3).map((r: string) => <Text key={r} style={styles.helper}>• {r}</Text>)}
+      <View style={styles.chipRow}>
+        <Pressable onPress={() => Linking.openURL(`${WEB_URL}/dashboard/devedores`)}><Text style={styles.linkTextSmall}>Dossiê completo</Text></Pressable>
+        <Pressable disabled={result?.monitored} onPress={monitor}><Text style={[styles.linkTextSmall, result?.monitored && { color: colors.success }]}>{result?.monitored ? "Monitorado" : "Monitorar devedor"}</Text></Pressable>
+      </View>
+      <Text style={styles.helper}>Sinal indicativo, com dados dos tribunais e da Receita. Confirme nos autos.</Text>
+    </View> : null}
+  </View>
+}
+
 function HomeScreen({ navigation }: any) {
   const [profile, setProfile] = useState<any>(null)
   const [cases, setCases] = useState<any[]>([])
@@ -331,6 +397,7 @@ function HomeScreen({ navigation }: any) {
       </View>
 
       <IntimationsCard limit={3} />
+      <DebtorsCard />
 
       <View style={styles.card}>
         <Text style={styles.eyebrow}>MEUS PROCESSOS</Text>

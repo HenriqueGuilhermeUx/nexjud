@@ -5,6 +5,7 @@ import { djenByProcess, type DjenPublication } from "../_shared/djen.ts"
 import { escavadorGet, escavadorPost } from "../_shared/escavador.ts"
 import { computeDeadline, describeDeadline, type DeadlineInfo } from "../_shared/deadlines.ts"
 import { syncOab, type OabRow } from "../_shared/intimations.ts"
+import { maintainDebtorMonitors } from "../_shared/debtors.ts"
 
 // Monitor de processos e resumo por e-mail.
 // Chamado pelo agendador da Netlify (netlify/functions/monitor-schedule.mjs) com o header
@@ -19,6 +20,7 @@ import { syncOab, type OabRow } from "../_shared/intimations.ts"
 //      cria a notificação no app (automation_notifications).
 // job "intimations" (de manhã): intimações no DJEN em nome das OABs acompanhadas (lawyer_oabs),
 //   com prazo calculado (_shared/deadlines.ts) e aviso no app e no e-mail.
+// job "debtors" (1x por dia): desliga devedores de contas sem plano e refaz monitoramentos que falharam.
 // job "digest" (1x por dia): um e-mail por usuário com as notificações ainda não enviadas.
 //
 // Monitora casos de usuários em teste ou assinantes, até 100 processos por usuário.
@@ -317,10 +319,10 @@ async function sendDigests(admin: Any) {
 
   const { data: pending, error } = await admin
     .from("automation_notifications")
-    .select("id,user_id,title,message,priority,metadata,action_url,created_at")
+    .select("id,user_id,type,title,message,priority,metadata,action_url,created_at")
     .eq("status", "pending")
     .is("sent_at", null)
-    .in("type", ["process_movement", "intimation"])
+    .in("type", ["process_movement", "intimation", "debtor_alert"])
     .order("created_at", { ascending: true })
     .limit(1000)
   if (error) throw error
@@ -358,7 +360,7 @@ async function sendDigests(admin: Any) {
       <p style="font-size:14px;color:#555;margin:0 0 12px">Lido no DJEN (CNJ) e nos tribunais. Prazos sugeridos: confirme sempre no sistema do tribunal.</p>
       <table style="width:100%;border-collapse:collapse">${items}</table>
       ${list.length > 20 ? `<p style="font-size:13px;color:#555">E mais ${list.length - 20} no app.</p>` : ""}
-      <p style="margin-top:20px"><a href="${APP_URL}/dashboard" style="background:#6366f1;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700">Abrir meus processos</a></p>
+      <p style="margin-top:20px"><a href="${APP_URL}${list.some((n) => n.type === "debtor_alert") && !list.some((n) => n.type !== "debtor_alert") ? "/dashboard/devedores" : "/dashboard"}" style="background:#6366f1;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700">Abrir meus processos</a></p>
       <p style="font-size:12px;color:#888;margin-top:24px">Você recebe este e-mail porque acompanha processos no NexJud. O NexJud não prevê nem garante resultados.</p>
     </div>`
     const response = await fetch("https://api.resend.com/emails", {
@@ -402,6 +404,7 @@ Deno.serve(async (req) => {
       else await work
       return json(202, { ok: true, accepted: name })
     }
+    if (body.job === "debtors") return await run("debtors", () => maintainDebtorMonitors(admin))
     if (body.job === "digest") return await run("digest", () => sendDigests(admin))
     if (body.job === "intimations") return await run("intimations", () => checkIntimations(admin, body))
     if (body.job === "probe-oab") {

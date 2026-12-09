@@ -4,6 +4,7 @@ import { formatCnj, onlyDigits } from "../_shared/cnj.ts"
 import { djenByProcess, type DjenPublication } from "../_shared/djen.ts"
 import { escavadorGet, escavadorPost } from "../_shared/escavador.ts"
 import { computeDeadline, describeDeadline, type DeadlineInfo } from "../_shared/deadlines.ts"
+import { isDecisionAlertKind, sendDecisionAlert } from "../_shared/decisionAlert.ts"
 import { syncOab, type OabRow } from "../_shared/intimations.ts"
 import { maintainDebtorMonitors } from "../_shared/debtors.ts"
 
@@ -159,8 +160,9 @@ async function checkCases(admin: Any, body: Any) {
   })
   const userIds = [...new Set(due.map((c: Any) => c.user_id))]
   const { data: profiles } = userIds.length
-    ? await admin.from("profiles").select("id,is_premium,subscription_status,premium_until,trial_ends_at").in("id", userIds)
+    ? await admin.from("profiles").select("id,is_premium,subscription_status,premium_until,trial_ends_at,email,name").in("id", userIds)
     : { data: [] }
+  const profileById = new Map((profiles || []).map((p: Any) => [p.id, p]))
   const okUsers = new Set((profiles || []).filter(eligible).map((p: Any) => p.id))
   // Escavador (pago) só para assinantes; em teste, só o DJEN (gratuito).
   const payingUsers = new Set((profiles || []).filter(paying).map((p: Any) => p.id))
@@ -172,7 +174,7 @@ async function checkCases(admin: Any, body: Any) {
     return n <= MAX_MONITORED_PER_USER
   }).slice(0, limit)
 
-  const summary = { checked: 0, newItems: 0, notifications: 0, monitorsCreated: 0, escavadorReads: 0, errors: [] as string[] }
+  const summary = { checked: 0, newItems: 0, notifications: 0, decisionAlerts: 0, decisionAlertEmails: 0, monitorsCreated: 0, escavadorReads: 0, errors: [] as string[] }
 
   for (const c of batch) {
     const cnj = onlyDigits(c.process_number)
@@ -255,6 +257,33 @@ async function checkCases(admin: Any, body: Any) {
         if (insErr) continue
         summary.newItems++
         if (!e) continue
+        // Alerta "saiu decisão": sentença, acórdão ou decisão no DJEN avisa na
+        // hora (app + e-mail imediato) e não vira notificação genérica — sem
+        // duplicar o aviso. O resto segue o fluxo normal (resumo diário).
+        if (n.source === "djen" && isDecisionAlertKind(n.kind)) {
+          const profile = profileById.get(c.user_id) as Any | undefined
+          const alert = await sendDecisionAlert(admin, {
+            userId: c.user_id,
+            caseId: c.id,
+            caseTitle: c.title || formatCnj(cnj),
+            cnj: formatCnj(cnj),
+            fingerprint: n.fingerprint,
+            kind: n.kind,
+            date: n.date,
+            name: n.name,
+            summary: e.summary,
+            action: e.action,
+            deadlineText: e.deadline,
+            dueDate: n.deadline?.dueDate ?? null,
+            link: n.link,
+            userEmail: profile?.email ?? null,
+            userName: profile?.name ?? null,
+          })
+          if (alert.created) summary.decisionAlerts++
+          if (alert.emailed) summary.decisionAlertEmails++
+          summary.notifications++
+          continue
+        }
         await admin.from("automation_notifications").insert({
           user_id: c.user_id,
           case_id: c.id,
@@ -322,7 +351,7 @@ async function sendDigests(admin: Any) {
     .select("id,user_id,type,title,message,priority,metadata,action_url,created_at")
     .eq("status", "pending")
     .is("sent_at", null)
-    .in("type", ["process_movement", "intimation", "debtor_alert"])
+    .in("type", ["process_movement", "intimation", "debtor_alert", "decision_alert"])
     .order("created_at", { ascending: true })
     .limit(1000)
   if (error) throw error

@@ -2,12 +2,15 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Gavel, ExternalLink, FileText, Sparkles } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import { googleCalendarUrl } from "@/lib/calendarLinks"
 import { useAuth } from "@/context/AuthContext"
 import { buildDossierDraftContext } from "@/intelligence/dnaActionHandoff"
 
 // Dossiê do juízo: decisões publicadas no DJEN (CNJ) pelo mesmo órgão julgador do processo,
 // teses sugeridas conforme o lado do cliente e leitura da tese escolhida.
 // Mesma função (decision-intelligence) usada pelo PWA e pelo app.
+
+type PublicationDeadline = { label: string; days: number; unit: string; dueDate: string; basis: string; description: string } | null
 
 type Publication = {
   id: string
@@ -17,10 +20,13 @@ type Publication = {
   outcomeLabel: string | null
   excerpt: string
   link: string | null
+  deadline?: PublicationDeadline
 }
 
-type ThesisRef = { label: string; date: string | null; kind: string; link: string | null; processNumber: string | null }
-type Thesis = { type: "principal" | "subsidiaria" | "risco"; title: string; thesis: string; basis: string; refs: ThesisRef[] }
+type ScoreboardDecision = { processNumber: string | null; date: string | null; kind: string | null; outcome: string; outcomeLabel: string | null; link: string }
+type Scoreboard = { total: number; procedente: number; parcialmente_procedente: number; improcedente: number; outros: number; decisions: ScoreboardDecision[]; semLink: number; hasBase: boolean; note: string }
+type ThesisRef = { label: string; date: string | null; kind: string; outcome?: string | null; outcomeLabel?: string | null; link: string | null; processNumber: string | null }
+type Thesis = { type: "principal" | "subsidiaria" | "risco"; title: string; thesis: string; basis: string; refs: ThesisRef[]; scoreboard?: Scoreboard }
 
 const THESIS_LABEL: Record<string, string> = {
   principal: "Tese principal",
@@ -28,7 +34,29 @@ const THESIS_LABEL: Record<string, string> = {
   risco: "O que a outra parte deve alegar",
 }
 
-function PublicationList({ items }: { items?: Publication[] }) {
+function ThesisScoreboard({ scoreboard }: { scoreboard?: Scoreboard }) {
+  if (!scoreboard) return null
+  if (!scoreboard.hasBase) {
+    return <p className="text-xs text-gray-400">Placar da vara: sem decisões com link vinculadas a esta tese.</p>
+  }
+  const chips: [string, number][] = [
+    ["Procedente", scoreboard.procedente],
+    ["Parcialmente procedente", scoreboard.parcialmente_procedente],
+    ["Improcedente", scoreboard.improcedente],
+  ]
+  if (scoreboard.outros > 0) chips.push(["Outro resultado", scoreboard.outros])
+  return <div className="space-y-1">
+    <p className="text-xs font-semibold">Placar da vara — decisões que sustentam esta tese ({scoreboard.total})</p>
+    <div className="flex flex-wrap gap-2">{chips.map(([label, n]) =>
+      <span key={label} className="rounded-full border border-[#3a3a4d] px-3 py-1 text-xs">{label}: {n}</span>)}</div>
+    <p className="text-xs text-gray-400">Contagem de decisões publicadas do mesmo juízo. Não é chance de êxito nem previsão de resultado.</p>
+    <div className="flex flex-wrap gap-2">{scoreboard.decisions.map((d) => <a key={d.link + (d.processNumber || "")} href={d.link} target="_blank" rel="noopener noreferrer" className="text-xs underline text-primary">
+      {d.outcomeLabel || d.outcome}{d.date ? ` · ${new Date(d.date).toLocaleDateString("pt-BR")}` : ""}{d.processNumber ? ` · ${d.processNumber}` : ""}
+    </a>)}</div>
+  </div>
+}
+
+function PublicationList({ items, showDeadline }: { items?: Publication[]; showDeadline?: boolean }) {
   if (!Array.isArray(items) || !items.length) return null
   return <div className="space-y-2">
     {items.map(d => <article key={d.id} className="rounded-lg border border-[#313142] p-3 space-y-1">
@@ -37,6 +65,9 @@ function PublicationList({ items }: { items?: Publication[] }) {
       </p>
       {d.processNumber && <p className="text-xs text-gray-400">{d.processNumber}</p>}
       <p className="text-sm text-gray-200">{d.excerpt}</p>
+      {showDeadline && (d.deadline
+        ? <p className="text-xs text-amber-200">Prazo {d.deadline.description} <a className="underline text-primary" href={googleCalendarUrl({ title: `Prazo: ${d.deadline.label} · ${d.processNumber || ""}`, date: d.deadline.dueDate, details: "Prazo contado pelo NexJud a partir da publicação no DJEN. Confirme no sistema do tribunal.", url: d.link })} target="_blank" rel="noopener noreferrer">Adicionar à agenda</a></p>
+        : <p className="text-xs text-gray-400">Prazo a confirmar — confira no tribunal.</p>)}
       {d.link && <a className="inline-flex items-center gap-1 text-xs underline text-primary" href={d.link} target="_blank" rel="noopener noreferrer">Ver no tribunal <ExternalLink size={12} /></a>}
     </article>)}
   </div>
@@ -131,6 +162,7 @@ export default function JudgeDossierPanel({ cnj, argument, onUseThesis }: { cnj:
             <p className="font-semibold">{t.title}</p>
             <p className="text-sm text-gray-200">{t.thesis}</p>
             {t.basis && <p className="text-xs text-gray-400">{t.basis}</p>}
+            <ThesisScoreboard scoreboard={t.scoreboard} />
             {t.refs?.length > 0 && <div className="flex flex-wrap gap-2">{t.refs.map(r => r.link
               ? <a key={r.label} href={r.link} target="_blank" rel="noopener noreferrer" className="text-xs underline text-primary">{r.kind} {r.date ? new Date(r.date).toLocaleDateString("pt-BR") : ""}</a>
               : <span key={r.label} className="text-xs text-gray-400">{r.kind} {r.date ? new Date(r.date).toLocaleDateString("pt-BR") : ""}</span>)}</div>}
@@ -159,7 +191,7 @@ export default function JudgeDossierPanel({ cnj, argument, onUseThesis }: { cnj:
         <List title="Fundamentos que se repetem" items={result.recurringGrounds} />
       </div>
       {dossier?.items?.length > 0 && <div className="space-y-2"><h3 className="font-semibold">Decisões recentes do juízo</h3><PublicationList items={dossier.items} /></div>}
-      {result.processPublications?.length > 0 && <div className="space-y-2"><h3 className="font-semibold">Publicações deste processo</h3><PublicationList items={result.processPublications} /></div>}
+      {result.processPublications?.length > 0 && <div className="space-y-2"><h3 className="font-semibold">Publicações deste processo</h3><PublicationList items={result.processPublications} showDeadline /></div>}
       <p className="text-xs text-gray-400">{result.warning}</p>
     </div>}
   </section>

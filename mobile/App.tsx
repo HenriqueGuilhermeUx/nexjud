@@ -992,6 +992,9 @@ function CourtAnalysisScreen({ route, navigation }: any) {
           <Text style={styles.cardTitle}>{t.title}</Text>
           <Text style={styles.body}>{t.thesis}</Text>
           {t.basis ? <Text style={styles.helper}>{t.basis}</Text> : null}
+          {t.scoreboard?.hasBase ? <Text style={styles.body}>Placar da vara ({t.scoreboard.total}): Procedente: {t.scoreboard.procedente} · Parcialmente procedente: {t.scoreboard.parcialmente_procedente} · Improcedente: {t.scoreboard.improcedente}{t.scoreboard.outros ? ` · Outro resultado: ${t.scoreboard.outros}` : ""}</Text> : null}
+          {t.scoreboard ? <Text style={styles.helper}>Contagem de decisões publicadas do mesmo juízo. Não é chance de êxito nem previsão de resultado.</Text> : null}
+          {(t.scoreboard?.decisions || []).map((d: any) => <Pressable key={d.link + (d.processNumber || "")} onPress={() => Linking.openURL(d.link)}><Text style={styles.linkTextSmall}>{d.outcomeLabel || d.outcome}{d.date ? " · " + new Date(d.date).toLocaleDateString("pt-BR") : ""}{d.processNumber ? " · " + d.processNumber : ""}</Text></Pressable>)}
           {t.type !== "risco" ? <Pressable onPress={() => { setThesis(t.thesis); void analyze(t.thesis) }}><Text style={styles.linkTextSmall}>Usar esta tese →</Text></Pressable> : null}
         </View></View>)}
       </View> : null}
@@ -1013,7 +1016,7 @@ function CourtAnalysisScreen({ route, navigation }: any) {
       </View> : null}
       {(result?.processPublications || []).length ? <View style={styles.card}>
         <Text style={styles.cardTitle}>Publicações deste processo (DJEN)</Text>
-        {result.processPublications.slice(0, 6).map((d: any) => <Pressable key={d.id} style={styles.rowCard} onPress={() => d.link && Linking.openURL(d.link)}><FileText color={colors.primary} size={18} /><View style={{flex:1}}><Text style={styles.helper}>{d.kindLabel}{d.date ? " · " + new Date(d.date).toLocaleDateString("pt-BR") : ""}</Text><Text style={styles.body}>{d.excerpt}</Text></View></Pressable>)}
+        {result.processPublications.slice(0, 6).map((d: any) => <Pressable key={d.id} style={styles.rowCard} onPress={() => d.link && Linking.openURL(d.link)}><FileText color={colors.primary} size={18} /><View style={{flex:1}}><Text style={styles.helper}>{d.kindLabel}{d.date ? " · " + new Date(d.date).toLocaleDateString("pt-BR") : ""}</Text><Text style={styles.body}>{d.excerpt}</Text>{d.deadline ? <Text style={styles.helper}>Prazo {d.deadline.description}</Text> : <Text style={styles.helper}>Prazo a confirmar — confira no tribunal.</Text>}{d.deadline ? <Pressable onPress={() => Linking.openURL(calendarUrl(`Prazo: ${d.deadline.label} · ${d.processNumber || ""}`, d.deadline.dueDate, "Prazo contado pelo NexJud a partir da publicação no DJEN. Confirme no sistema do tribunal."))}><Text style={styles.linkTextSmall}>Adicionar à agenda →</Text></Pressable> : null}</View></Pressable>)}
       </View> : null}
     </>}
     <Text style={styles.disclaimer}>Dossiê feito com publicações oficiais do DJEN (CNJ). A NexJud não prevê nem garante resultado; confira cada decisão no tribunal.</Text>

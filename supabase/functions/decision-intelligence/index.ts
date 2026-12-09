@@ -4,6 +4,8 @@ import { requireUser } from "../_shared/requireUser.ts"
 import { courtFromCnj, formatCnj, onlyDigits } from "../_shared/cnj.ts"
 import { lookupFailureMessage, lookupProcess, type ProcessLookup, type ProcessSummary } from "../_shared/processData.ts"
 import { djenByJudgingBody, djenByProcess, isDecision, outcomeCounts, type DjenPublication } from "../_shared/djen.ts"
+import { computeDeadline, describeDeadline, type DeadlineInfo } from "../_shared/deadlines.ts"
+import { buildThesisScoreboard, type ThesisScoreboard } from "../_shared/thesisScoreboard.ts"
 
 // DNA do Juiz.
 // 1) Capa, partes e movimentações do processo: Escavador (DataJud como reserva).
@@ -63,11 +65,17 @@ function excerpt(text: string, size = 420) {
   return clean.length > size ? `${clean.slice(0, size)}…` : clean
 }
 
-function publicView(p: DjenPublication) {
+function publicView(p: DjenPublication, withDeadline = false) {
+  // Prazo automático a partir da publicação (só nas publicações do próprio
+  // processo): data contada pelo _shared/deadlines.ts; null = "prazo a confirmar".
+  const deadline: DeadlineInfo | null = withDeadline
+    ? computeDeadline({ availableDate: p.date, text: p.text, kind: p.kind, court: p.court, judgingBody: p.judgingBody, className: p.className, documentType: p.documentType })
+    : null
   return {
     id: p.id, date: p.date, processNumber: p.processNumber, kind: p.kind, kindLabel: KIND_LABEL[p.kind],
     outcome: p.outcome, outcomeLabel: p.outcome ? OUTCOME_LABEL[p.outcome] : null,
     documentType: p.documentType, className: p.className, excerpt: excerpt(p.text), link: p.link,
+    deadline: deadline ? { label: deadline.label, days: deadline.days, unit: deadline.unit, dueDate: deadline.dueDate, basis: deadline.basis, description: describeDeadline(deadline) } : null,
   }
 }
 
@@ -127,8 +135,8 @@ async function buildContext(cnj: string): Promise<Context> {
   }
 }
 
-type ThesisRef = { label: string; date: string | null; kind: string; link: string | null; processNumber: string | null }
-type Thesis = { type: string; title: string; thesis: string; basis: string; refs: ThesisRef[] }
+type ThesisRef = { label: string; date: string | null; kind: string; outcome: string | null; outcomeLabel: string | null; link: string | null; processNumber: string | null }
+type Thesis = { type: string; title: string; thesis: string; basis: string; refs: ThesisRef[]; scoreboard: ThesisScoreboard }
 
 type Reading = {
   summary: string | null
@@ -204,16 +212,22 @@ async function readCase(argument: string, side: Side, ctx: Context): Promise<Rea
     const data = await response.json()
     const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}")
     const list = (v: Any) => Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 5) : []
-    const theses: Thesis[] = (Array.isArray(parsed.suggestedTheses) ? parsed.suggestedTheses : []).slice(0, 3).map((t: Any) => ({
-      type: ["principal", "subsidiaria", "risco"].includes(t?.type) ? t.type : "principal",
-      title: String(t?.title || "").slice(0, 120),
-      thesis: String(t?.thesis || "").slice(0, 1200),
-      basis: String(t?.basis || "").slice(0, 400),
-      refs: (Array.isArray(t?.refs) ? t.refs : []).map(String).filter((r: string) => refs.has(r)).slice(0, 4).map((r: string) => {
+    const theses: Thesis[] = (Array.isArray(parsed.suggestedTheses) ? parsed.suggestedTheses : []).slice(0, 3).map((t: Any) => {
+      const thesisRefs: ThesisRef[] = (Array.isArray(t?.refs) ? t.refs : []).map(String).filter((r: string) => refs.has(r)).slice(0, 4).map((r: string) => {
         const d = refs.get(r)!
-        return { label: r, date: d.date, kind: KIND_LABEL[d.kind], link: d.link, processNumber: d.processNumber }
-      }),
-    })).filter((t: Thesis) => t.thesis)
+        return { label: r, date: d.date, kind: KIND_LABEL[d.kind], outcome: d.outcome, outcomeLabel: d.outcome ? OUTCOME_LABEL[d.outcome] : null, link: d.link, processNumber: d.processNumber }
+      })
+      return {
+        type: ["principal", "subsidiaria", "risco"].includes(t?.type) ? t.type : "principal",
+        title: String(t?.title || "").slice(0, 120),
+        thesis: String(t?.thesis || "").slice(0, 1200),
+        basis: String(t?.basis || "").slice(0, 400),
+        refs: thesisRefs,
+        // Placar da vara por tese: contagens das decisões com link que sustentam
+        // esta tese. Sem percentuais, sem previsão de resultado.
+        scoreboard: buildThesisScoreboard(thesisRefs),
+      }
+    }).filter((t: Thesis) => t.thesis)
     return {
       summary: typeof parsed.summary === "string" ? parsed.summary : null,
       adherences: list(parsed.adherences), divergences: list(parsed.divergences), risks: list(parsed.risks),
@@ -331,10 +345,10 @@ Deno.serve(async (req) => {
         decisions: ctx.sample.length,
         outcomes: outcomeCounts(ctx.sample),
         outcomeLabels: OUTCOME_LABEL,
-        items: ctx.sample.slice(0, 12).map(publicView),
+        items: ctx.sample.slice(0, 12).map((d) => publicView(d)),
         status: djenStatus,
       },
-      processPublications: ctx.own.slice(0, 10).map(publicView),
+      processPublications: ctx.own.slice(0, 10).map((p) => publicView(p, true)),
       evidence: ctx.sample.slice(0, 30).map((d) => ({
         id: d.id, processNumber: d.processNumber, court: d.court, judgingBody: d.judgingBody, decisionDate: d.date,
         caseClass: d.className, subjects: [], source: "djen", sourceUrl: d.link, collectedAt: new Date().toISOString(),

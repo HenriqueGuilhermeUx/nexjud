@@ -213,7 +213,7 @@ async function readCase(argument: string, side: Side, ctx: Context): Promise<Rea
     const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}")
     const list = (v: Any) => Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 5) : []
     const theses: Thesis[] = (Array.isArray(parsed.suggestedTheses) ? parsed.suggestedTheses : []).slice(0, 3).map((t: Any) => {
-      const refs: ThesisRef[] = (Array.isArray(t?.refs) ? t.refs : []).map(String).filter((r: string) => refs.has(r)).slice(0, 4).map((r: string) => {
+      const thesisRefs: ThesisRef[] = (Array.isArray(t?.refs) ? t.refs : []).map(String).filter((r: string) => refs.has(r)).slice(0, 4).map((r: string) => {
         const d = refs.get(r)!
         return { label: r, date: d.date, kind: KIND_LABEL[d.kind], outcome: d.outcome, outcomeLabel: d.outcome ? OUTCOME_LABEL[d.outcome] : null, link: d.link, processNumber: d.processNumber }
       })
@@ -222,10 +222,10 @@ async function readCase(argument: string, side: Side, ctx: Context): Promise<Rea
         title: String(t?.title || "").slice(0, 120),
         thesis: String(t?.thesis || "").slice(0, 1200),
         basis: String(t?.basis || "").slice(0, 400),
-        refs,
+        refs: thesisRefs,
         // Placar da vara por tese: contagens das decisões com link que sustentam
         // esta tese. Sem percentuais, sem previsão de resultado.
-        scoreboard: buildThesisScoreboard(refs),
+        scoreboard: buildThesisScoreboard(thesisRefs),
       }
     }).filter((t: Thesis) => t.thesis)
     return {
@@ -345,7 +345,7 @@ Deno.serve(async (req) => {
         decisions: ctx.sample.length,
         outcomes: outcomeCounts(ctx.sample),
         outcomeLabels: OUTCOME_LABEL,
-        items: ctx.sample.slice(0, 12).map(publicView),
+        items: ctx.sample.slice(0, 12).map((d) => publicView(d)),
         status: djenStatus,
       },
       processPublications: ctx.own.slice(0, 10).map((p) => publicView(p, true)),

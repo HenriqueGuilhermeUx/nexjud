@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   DAILY_FREE_LIMIT,
+  DAILY_REGISTERED_LIMIT,
   answerContainsForbiddenPromise,
   buildSystemPrompt,
   classifyTopic,
@@ -10,10 +11,13 @@ import {
   fallbackAnswer,
   isLimitReached,
   normalizeAnonymousId,
+  normalizeConsent,
   remainingToday,
+  resolveLeadContact,
   saoPauloDayStartIso,
   validateAnswer,
   validateLeadInput,
+  validateRegisterInput,
 } from "./logic"
 
 describe("classifyTopic", () => {
@@ -173,5 +177,56 @@ describe("validateLeadInput", () => {
     expect(validateLeadInput({ name: "Maria", contact: "maria@email.com", consent: false }).ok).toBe(false)
     expect(validateLeadInput({ name: "Maria", contact: "maria@email.com", region: "XX", consent: true }).ok).toBe(false)
     expect(validateLeadInput({ name: "Maria", contact: "maria@email.com", topic: "tema-falso", consent: true }).ok).toBe(false)
+  })
+
+  it("aceita consentimento em objeto (WhatsApp) e contato em phone", () => {
+    // WhatsApp envia consent:{granted, method, text, at} e phone, não contact.
+    const whatsappConsent = { granted: true, method: "whatsapp_reply_sim", text: "SIM", at: "2026-12-10T20:00:00.000Z" }
+    expect(validateLeadInput({ name: "Maria", phone: "5511999999999", consent: whatsappConsent }).ok).toBe(true)
+    expect(validateLeadInput({ name: "Maria", contact: "maria@email.com", consent: whatsappConsent }).ok).toBe(true)
+    expect(validateLeadInput({ name: "Maria", phone: "5511999999999", consent: { granted: false, method: "whatsapp_reply_sim", text: "NÃO", at: "2026-12-10T20:00:00.000Z" } }).ok).toBe(false)
+    expect(validateLeadInput({ name: "Maria", phone: "5511999999999", consent: { method: "whatsapp_reply_sim" } }).ok).toBe(false)
+    expect(validateLeadInput({ name: "Maria", consent: true }).ok).toBe(false) // sem contact nem phone
+    expect(resolveLeadContact({ phone: "5511999999999" })).toBe("5511999999999")
+    expect(resolveLeadContact({ contact: "maria@email.com", phone: "5511999999999" })).toBe("maria@email.com")
+  })
+})
+
+describe("normalizeConsent", () => {
+  it("aceita booleano e objeto com granted, recusa o resto", () => {
+    expect(normalizeConsent(true).granted).toBe(true)
+    expect(normalizeConsent(true).detail).toEqual({ granted: true })
+    const obj = normalizeConsent({ granted: true, method: "whatsapp_reply_sim", text: "SIM", at: "2026-12-10T20:00:00.000Z" })
+    expect(obj.granted).toBe(true)
+    expect(obj.detail).toEqual({ granted: true, method: "whatsapp_reply_sim", text: "SIM", at: "2026-12-10T20:00:00.000Z" })
+    expect(normalizeConsent({ granted: false }).granted).toBe(false)
+    expect(normalizeConsent(false).granted).toBe(false)
+    expect(normalizeConsent(null).granted).toBe(false)
+    expect(normalizeConsent("SIM").granted).toBe(false)
+  })
+})
+
+describe("validateRegisterInput", () => {
+  it("cadastro pós-limite exige nome, e-mail válido e consentimento", () => {
+    const consent = { granted: true, method: "whatsapp_reply_cadastro", text: "Maria Silva, maria@email.com", at: "2026-12-10T20:00:00.000Z" }
+    expect(validateRegisterInput({ name: "Maria Silva", email: "maria@email.com", consent }).ok).toBe(true)
+    expect(validateRegisterInput({ name: "Maria Silva", email: "maria@email.com", consent: true }).ok).toBe(true)
+    expect(validateRegisterInput({ name: "Maria Silva", contact: "maria@email.com", consent: true }).ok).toBe(true)
+    expect(validateRegisterInput({ name: "M", email: "maria@email.com", consent }).ok).toBe(false)
+    expect(validateRegisterInput({ name: "Maria Silva", email: "não é e-mail", consent }).ok).toBe(false)
+    expect(validateRegisterInput({ name: "Maria Silva", email: "maria@email.com", consent: false }).ok).toBe(false)
+    expect(validateRegisterInput({ name: "Maria Silva", email: "maria@email.com" }).ok).toBe(false)
+  })
+})
+
+describe("limite de cadastrado", () => {
+  it("quem se cadastra tem 6/dia; sem cadastro, 3/dia", () => {
+    expect(DAILY_REGISTERED_LIMIT).toBe(6)
+    expect(remainingToday(3, DAILY_REGISTERED_LIMIT)).toBe(3)
+    expect(remainingToday(5, DAILY_REGISTERED_LIMIT)).toBe(1)
+    expect(remainingToday(6, DAILY_REGISTERED_LIMIT)).toBe(0)
+    expect(isLimitReached(3, DAILY_REGISTERED_LIMIT)).toBe(false)
+    expect(isLimitReached(6, DAILY_REGISTERED_LIMIT)).toBe(true)
+    expect(remainingToday(3)).toBe(0) // sem cadastro o limite continua 3
   })
 })

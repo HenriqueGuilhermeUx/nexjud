@@ -68,7 +68,6 @@ export default function Landing() {
           </Link>
           <div className="flex items-center gap-2">
             <a href="#consulta-gratis" className="hidden md:block"><Button variant="outline" className="border-[#334155] text-white hover:bg-[#111827]">Consulta grátis</Button></a>
-            <Link to="/seu-direito" className="hidden md:block"><Button variant="outline" className="border-[#334155] text-white hover:bg-[#111827]">Tire sua dúvida</Button></Link>
             <Link to="/pricing" className="hidden md:block"><Button variant="outline" className="border-[#334155] text-white hover:bg-[#111827]">Planos</Button></Link>
             <Link to={ctaLink}>
               <Button className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">{ctaLabel}<ArrowRight className="w-4 h-4" /></Button>
@@ -103,15 +102,6 @@ export default function Landing() {
           <h2 className="text-3xl md:text-4xl font-bold mb-3">Teste agora com um processo seu</h2>
           <p className="text-gray-400 mb-8">Cole o número CNJ. Mostramos a vara, a classe e quantas decisões esse juízo publicou nos últimos meses — e como decidiu. Sem cadastro.</p>
           <FreeProcessLookup ctaTo={user ? "/dashboard/decision-intelligence" : "/login"} />
-        </div>
-      </section>
-
-      <section id="seu-direito" className="py-16 px-4">
-        <div className="max-w-5xl mx-auto text-center">
-          <p className="text-sm font-bold tracking-widest text-[#22d3ee] mb-3">SEU DIREITO BY NEXJUD</p>
-          <h2 className="text-3xl md:text-4xl font-bold mb-3">Tem uma dúvida de direito? Pergunte grátis</h2>
-          <p className="text-gray-400 mb-8 max-w-2xl mx-auto">Trabalho, consumidor, família, INSS, dívidas ou trânsito: escreva em linguagem comum e receba a resposta em 3 partes — o que a lei diz, o que isso significa no seu caso e os próximos passos — com o fundamento citado. 3 perguntas por dia, sem cadastro. Não é advogada e não substitui uma consulta jurídica.</p>
-          <Link to="/seu-direito"><Button size="lg" className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">Tirar minha dúvida grátis<ArrowRight className="w-4 h-4" /></Button></Link>
         </div>
       </section>
 

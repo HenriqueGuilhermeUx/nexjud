@@ -3,6 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2"
 import { chatJson } from "../_shared/openai.ts"
 import {
   DAILY_FREE_LIMIT,
+  DAILY_REGISTERED_LIMIT,
   MAX_LEADS_PER_DAY,
   MAX_QUESTION_CHARS,
   MIN_QUESTION_CHARS,
@@ -17,15 +18,22 @@ import {
   isKnownTopic,
   isLimitReached,
   normalizeAnonymousId,
+  normalizeConsent,
   remainingToday,
+  resolveLeadContact,
   saoPauloDayStartIso,
   validateAnswer,
   validateLeadInput,
+  validateRegisterInput,
   type SeuDireitoAnswer,
 } from "./logic.ts"
 
 // "Seu Direito by NexJud" — IA jurídica gratuita dentro do NexJud.
-// Superfície pública (sem login): 3 perguntas/dia por anonymous_id.
+// Superfície web própria: subdomínio seudireito.nexjudsolucoes.com.br (o
+// mesmo deploy do site, com roteamento por host em src/App.tsx — a página
+// principal não tem mais a rota /seu-direito). Sem login: 3 perguntas/dia
+// por anonymous_id; quem se cadastra (ação `register`, nome + e-mail) tem
+// 6/dia. Ações: ask / lead / register / status.
 // NÃO é uma extensão do legal-chat-ai: aquele exige sessão de advogado e
 // responde como estrategista de litígio (chance, tática, Victory Plan).
 // Este responde ao público leigo, com guardrails (fundamento ou silêncio,
@@ -53,6 +61,46 @@ async function sha256(value: string): Promise<string> {
 function clientIp(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for") || ""
   return forwarded.split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "unknown"
+}
+
+/** Canal de origem normalizado: web (padrão), app ou whatsapp. */
+function channelOf(value: unknown): "web" | "app" | "whatsapp" {
+  if (value === "whatsapp") return "whatsapp"
+  if (value === "app") return "app"
+  return "web"
+}
+
+type AdminClient = ReturnType<typeof createClient>
+
+async function countAnsweredToday(
+  admin: AdminClient,
+  anonymousId: string,
+  dayStart: string,
+): Promise<number> {
+  const { count } = await admin
+    .from("seu_direito_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("anonymous_id", anonymousId)
+    .eq("answered", true)
+    .gte("created_at", dayStart)
+  return count || 0
+}
+
+/**
+ * Limite diário do anonymous_id: 3 perguntas grátis sem cadastro; quem fez
+ * o cadastro (ação `register`, tabela seu_direito_registrations) tem 6/dia.
+ */
+async function getDailyLimit(
+  admin: AdminClient,
+  anonymousId: string,
+): Promise<{ limit: number; registered: boolean }> {
+  const { data } = await admin
+    .from("seu_direito_registrations")
+    .select("id")
+    .eq("anonymous_id", anonymousId)
+    .maybeSingle()
+  const registered = Boolean(data)
+  return { limit: registered ? DAILY_REGISTERED_LIMIT : DAILY_FREE_LIMIT, registered }
 }
 
 async function askWithGuardrails(
@@ -117,14 +165,44 @@ Deno.serve(async (req) => {
 
     // --- status: quanto do limite resta, sem consumir nada ---
     if (action === "status") {
-      const { count } = await admin
-        .from("seu_direito_questions")
-        .select("id", { count: "exact", head: true })
-        .eq("anonymous_id", anonymousId)
-        .eq("answered", true)
-        .gte("created_at", dayStart)
-      const used = count || 0
-      return json({ limit: DAILY_FREE_LIMIT, used, remaining_today: remainingToday(used) })
+      const { limit, registered } = await getDailyLimit(admin, anonymousId)
+      const used = await countAnsweredToday(admin, anonymousId, dayStart)
+      return json({ limit, used, remaining_today: remainingToday(used, limit), registered })
+    }
+
+    // --- register: cadastro pós-limite (nome + e-mail) p/ continuar no dia ---
+    // Usado pelo WhatsApp: acima de 3/dia o canal pede nome + e-mail e chama
+    // {action:'register', name, email, consent}. Quem se cadastra passa a
+    // ter 6 perguntas/dia (DAILY_REGISTERED_LIMIT). Não cria conta no produto:
+    // o v1 só libera perguntas e guarda o contato para a triagem.
+    if (action === "register") {
+      const validation = validateRegisterInput({
+        name: body.name,
+        email: body.email,
+        contact: body.contact,
+        consent: body.consent,
+      })
+      if (!validation.ok) return json({ error: validation.errors[0] }, 400)
+      const consent = normalizeConsent(body.consent)
+      const { error } = await admin.from("seu_direito_registrations").upsert(
+        {
+          anonymous_id: anonymousId,
+          name: String(body.name).trim(),
+          email: String(body.email ?? body.contact ?? "").trim(),
+          consent: true,
+          consent_detail: consent.detail,
+          source_channel: channelOf(body.channel),
+        },
+        { onConflict: "anonymous_id" },
+      )
+      if (error) throw error
+      const used = await countAnsweredToday(admin, anonymousId, dayStart)
+      return json({
+        ok: true,
+        registered: true,
+        limit: DAILY_REGISTERED_LIMIT,
+        remaining_today: remainingToday(used, DAILY_REGISTERED_LIMIT),
+      })
     }
 
     // --- lead: cadastro simples (nome + contato) p/ análise do caso ---
@@ -132,12 +210,14 @@ Deno.serve(async (req) => {
       const validation = validateLeadInput({
         name: body.name,
         contact: body.contact,
+        phone: body.phone,
         topic: body.topic,
         region: body.region,
         consent: body.consent,
       })
       if (!validation.ok) return json({ error: validation.errors[0] }, 400)
       const topic = isKnownTopic(String(body.topic || "")) ? String(body.topic) : null
+      const consent = normalizeConsent(body.consent)
 
       const { count: leadCount } = await admin
         .from("seu_direito_leads")
@@ -154,7 +234,7 @@ Deno.serve(async (req) => {
           anonymous_id: anonymousId,
           question_id: body.question_id || null,
           name: String(body.name).trim(),
-          contact: String(body.contact).trim(),
+          contact: resolveLeadContact({ contact: body.contact, phone: body.phone }),
           topic,
           specialty: topic,
           region: body.region ? String(body.region) : null,
@@ -163,7 +243,8 @@ Deno.serve(async (req) => {
           assignee_lawyer_id: null,
           round_robin_seq: null,
           consent: true,
-          source_channel: body.channel === "whatsapp" ? "whatsapp" : "web",
+          consent_detail: consent.detail,
+          source_channel: channelOf(body.channel),
         })
         .select("id")
         .single()
@@ -193,20 +274,23 @@ Deno.serve(async (req) => {
         question_hash: questionHash,
         question: null,
         topic,
-        channel: body.channel === "whatsapp" ? "whatsapp" : "web",
+        channel: channelOf(body.channel),
         sensitive: false,
         sensitivity_reason: "cnj_redirect",
         answered: false,
         has_foundation: false,
         sources: [],
       })
+      const { limit: cnjLimit } = await getDailyLimit(admin, anonymousId)
       return json({
         needs_cnj: true,
         topic,
+        limit: cnjLimit,
         message:
           "Para analisar um processo específico precisamos do número CNJ. Faça o teste gratuito do seu processo — é sem cadastro — e veja como a vara judicial onde seu processo tramita tem decidido.",
         remaining_today: remainingToday(
-          (await admin.from("seu_direito_questions").select("id", { count: "exact", head: true }).eq("anonymous_id", anonymousId).eq("answered", true).gte("created_at", dayStart)).count || 0,
+          await countAnsweredToday(admin, anonymousId, dayStart),
+          cnjLimit,
         ),
       })
     }
@@ -220,7 +304,7 @@ Deno.serve(async (req) => {
         question_hash: questionHash,
         question: null,
         topic,
-        channel: body.channel === "whatsapp" ? "whatsapp" : "web",
+        channel: channelOf(body.channel),
         sensitive: true,
         sensitivity_reason: sensitivity.reason,
         answered: false,
@@ -236,21 +320,18 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Limite diário: 3 perguntas grátis por anonymous_id.
-    const { count: usedCount } = await admin
-      .from("seu_direito_questions")
-      .select("id", { count: "exact", head: true })
-      .eq("anonymous_id", anonymousId)
-      .eq("answered", true)
-      .gte("created_at", dayStart)
-    const used = usedCount || 0
-    if (isLimitReached(used)) {
+    // Limite diário: 3 perguntas grátis por anonymous_id (6 para quem se
+    // cadastrou com nome + e-mail — ver ação `register`).
+    const { limit } = await getDailyLimit(admin, anonymousId)
+    const used = await countAnsweredToday(admin, anonymousId, dayStart)
+    if (isLimitReached(used, limit)) {
       return json(
         {
           error:
-            "Você usou suas 3 perguntas grátis de hoje. Deixe nome e e-mail abaixo para continuar — nossa triagem entra em contato e você pode perguntar novamente amanhã.",
+            "Você usou suas perguntas grátis de hoje. Deixe nome e e-mail abaixo para continuar perguntando hoje — nossa triagem também pode entrar em contato sobre o seu caso.",
           limit: true,
           needs_signup: true,
+          limit_per_day: limit,
           remaining_today: 0,
         },
         429,
@@ -267,7 +348,7 @@ Deno.serve(async (req) => {
         question_hash: questionHash,
         question,
         topic,
-        channel: body.channel === "whatsapp" ? "whatsapp" : "web",
+        channel: channelOf(body.channel),
         sensitive: false,
         sensitivity_reason: null,
         answered: true,
@@ -300,7 +381,8 @@ Deno.serve(async (req) => {
       topic,
       sensitive: false,
       fallback,
-      remaining_today: remainingToday(used + 1),
+      limit,
+      remaining_today: remainingToday(used + 1, limit),
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

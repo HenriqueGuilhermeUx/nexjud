@@ -44,6 +44,7 @@ export type SeuDireitoAskResponse = {
   needs_cnj?: boolean
   message?: string
   fallback?: boolean
+  limit?: number
   remaining_today?: number
 }
 

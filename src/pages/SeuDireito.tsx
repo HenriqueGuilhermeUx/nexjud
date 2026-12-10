@@ -32,10 +32,16 @@ const UFS = [
 ]
 
 // Superfície pública do "Seu Direito by NexJud": 3 perguntas grátis por dia,
-// sem cadastro. A resposta vem em 3 partes, com fundamento real ou silêncio.
-// Nada aqui promete resultado, prazo certo ou valor de indenização.
+// sem cadastro (6/dia para quem se cadastra). A resposta vem em 3 partes,
+// com fundamento real ou silêncio. Nada aqui promete resultado, prazo certo
+// ou valor de indenização.
+// Vive no subdomínio próprio seudireito.nexjudsolucoes.com.br (roteamento
+// por host em src/App.tsx): o teste de CNJ e o login ficam no site principal,
+// por isso os links abaixo são absolutos para nexjudsolucoes.com.br.
 // Regra de linguagem do NexJud: âncora em "seu processo"; a vara entra como
 // o lugar onde ele tramita — nunca "sua vara" solta.
+const CNJ_TEST_URL = "https://nexjudsolucoes.com.br/#consulta-gratis"
+const NEXJUD_LOGIN_URL = "https://nexjudsolucoes.com.br/login"
 export default function SeuDireito() {
   const [topic, setTopic] = useState<SeuDireitoTopicId | "">("")
   const [question, setQuestion] = useState("")
@@ -43,6 +49,7 @@ export default function SeuDireito() {
   const [error, setError] = useState("")
   const [limitReached, setLimitReached] = useState(false)
   const [remaining, setRemaining] = useState<number | null>(null)
+  const [limit, setLimit] = useState(3)
   const [result, setResult] = useState<SeuDireitoAskResponse | null>(null)
   const [showLeadForm, setShowLeadForm] = useState(false)
   const [leadName, setLeadName] = useState("")
@@ -54,9 +61,11 @@ export default function SeuDireito() {
   const [leadSent, setLeadSent] = useState(false)
 
   useEffect(() => {
+    document.title = "Seu Direito by NexJud — Tire sua dúvida grátis"
     getSeuDireitoStatus().then((status) => {
       if (status) {
         setRemaining(status.remaining_today)
+        if (typeof status.limit === "number" && status.limit > 0) setLimit(status.limit)
         if (status.remaining_today <= 0) setLimitReached(true)
       }
     }).catch(() => { /* a página funciona sem o contador */ })
@@ -86,6 +95,9 @@ export default function SeuDireito() {
       if (typeof response.data.remaining_today === "number") {
         setRemaining(response.data.remaining_today)
         if (response.data.remaining_today <= 0) setLimitReached(true)
+      }
+      if (typeof response.data.limit === "number" && response.data.limit > 0) {
+        setLimit(response.data.limit)
       }
       if (response.data.sensitive || response.data.needs_cnj) setShowLeadForm(false)
     } finally {
@@ -128,9 +140,9 @@ export default function SeuDireito() {
               <span>Nex<span className="text-[#818cf8]">Jud</span></span>
             </span>
           </Link>
-          <Link to="/login">
+          <a href={NEXJUD_LOGIN_URL}>
             <Button variant="outline" className="border-[#334155] text-white hover:bg-[#111827]">Entrar</Button>
-          </Link>
+          </a>
         </div>
       </nav>
 
@@ -147,7 +159,7 @@ export default function SeuDireito() {
           </p>
           {remaining !== null && (
             <p className="mt-4 text-sm text-gray-400">
-              Você ainda tem <span className="font-semibold text-white">{remaining} de 3 perguntas grátis</span> hoje.
+              Você ainda tem <span className="font-semibold text-white">{remaining} de {limit} perguntas grátis</span> hoje.
             </p>
           )}
         </div>
@@ -211,7 +223,7 @@ export default function SeuDireito() {
           <Card className="mt-6 p-6 border-[#6366f1]/40 bg-[#6366f1]/10">
             <h2 className="text-lg font-bold flex items-center gap-2"><FileSearch className="w-5 h-5 text-[#a5b4fc]" />Análise de processo específico</h2>
             <p className="mt-2 text-gray-200">{result.message}</p>
-            <a href="/#consulta-gratis">
+            <a href={CNJ_TEST_URL}>
               <Button className="mt-4 gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">
                 Testar meu processo grátis <ArrowRight className="w-4 h-4" />
               </Button>
@@ -278,7 +290,7 @@ export default function SeuDireito() {
                 seu processo tramita tem decidido — sem cadastro.
               </p>
               <div className="mt-4 flex flex-col sm:flex-row gap-3">
-                <a href="/#consulta-gratis">
+                <a href={CNJ_TEST_URL}>
                   <Button className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">
                     Testar meu processo grátis <ArrowRight className="w-4 h-4" />
                   </Button>

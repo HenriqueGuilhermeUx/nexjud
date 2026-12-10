@@ -4,6 +4,8 @@
 // O servidor é a única autoridade: o cliente web só espelha os temas.
 
 export const DAILY_FREE_LIMIT = 3
+/** Limite diário de quem fez o cadastro (nome + e-mail) após o limite grátis. */
+export const DAILY_REGISTERED_LIMIT = 6
 export const MAX_QUESTION_CHARS = 1000
 export const MIN_QUESTION_CHARS = 10
 export const MAX_LEADS_PER_DAY = 5
@@ -362,16 +364,50 @@ export const UFS = [
 
 export type LeadValidation = { ok: boolean; errors: string[] }
 
+/**
+ * Consentimento (LGPD) em dois formatos — o contrato aceita os dois:
+ * - booleano: o que o app (`consent: true`) e a web enviam;
+ * - objeto: o que o WhatsApp envia (`{granted, method, text, at}`), com o
+ *   registro de como o consentimento foi dado.
+ * `detail` é o que vai para `consent_detail` (jsonb) na tabela; o booleano
+ * `granted` é o que vai para a coluna `consent`.
+ */
+export type NormalizedConsent = { granted: boolean; detail: Record<string, unknown> }
+
+export function normalizeConsent(consent: unknown): NormalizedConsent {
+  if (consent === true) return { granted: true, detail: { granted: true } }
+  if (consent && typeof consent === "object") {
+    const c = consent as Record<string, unknown>
+    const granted = c.granted === true
+    const detail: Record<string, unknown> = { granted }
+    if (typeof c.method === "string" && c.method) detail.method = c.method.slice(0, 80)
+    if (typeof c.text === "string" && c.text) detail.text = c.text.slice(0, 320)
+    if (typeof c.at === "string" && c.at) detail.at = c.at.slice(0, 40)
+    return { granted, detail }
+  }
+  return { granted: false, detail: { granted: false } }
+}
+
+/** Contato do lead: a web/app enviam `contact`, o WhatsApp envia `phone`. */
+export function resolveLeadContact(input: {
+  contact?: unknown
+  phone?: unknown
+}): string {
+  const raw = input.contact ?? input.phone
+  return String(raw || "").trim()
+}
+
 export function validateLeadInput(input: {
   name?: unknown
   contact?: unknown
+  phone?: unknown
   topic?: unknown
   region?: unknown
   consent?: unknown
 }): LeadValidation {
   const errors: string[] = []
   const name = String(input.name || "").trim()
-  const contact = String(input.contact || "").trim()
+  const contact = resolveLeadContact(input)
   if (name.length < 2) errors.push("Informe seu nome.")
   if (contact.length < 5) {
     errors.push("Informe um e-mail ou WhatsApp para contato.")
@@ -383,6 +419,35 @@ export function validateLeadInput(input: {
   }
   if (input.topic && !isKnownTopic(String(input.topic))) errors.push("Tema inválido.")
   if (input.region && !UFS.includes(String(input.region))) errors.push("UF inválida.")
-  if (input.consent !== true) errors.push("É preciso aceitar o uso dos seus dados para contato.")
+  if (!normalizeConsent(input.consent).granted) {
+    errors.push("É preciso aceitar o uso dos seus dados para contato.")
+  }
+  return { ok: errors.length === 0, errors }
+}
+
+export type RegisterValidation = { ok: boolean; errors: string[] }
+
+/**
+ * Cadastro pós-limite (ação `register`, usada pelo WhatsApp): nome + e-mail
+ * + consentimento. Quem se cadastra passa a ter 6 perguntas/dia
+ * (DAILY_REGISTERED_LIMIT) em vez de 3. O e-mail pode vir como `email`
+ * (WhatsApp) ou como `contact` (web/app, se um dia usarem o cadastro).
+ */
+export function validateRegisterInput(input: {
+  name?: unknown
+  email?: unknown
+  contact?: unknown
+  consent?: unknown
+}): RegisterValidation {
+  const errors: string[] = []
+  const name = String(input.name || "").trim()
+  const email = String(input.email ?? input.contact ?? "").trim()
+  if (name.length < 2) errors.push("Informe seu nome.")
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.push("Informe um e-mail válido para continuar perguntando hoje.")
+  }
+  if (!normalizeConsent(input.consent).granted) {
+    errors.push("É preciso aceitar o uso dos seus dados para contato.")
+  }
   return { ok: errors.length === 0, errors }
 }

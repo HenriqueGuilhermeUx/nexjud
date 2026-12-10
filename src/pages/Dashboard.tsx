@@ -95,6 +95,8 @@ const isAICopilotActive =
   location.pathname.includes("ai-copilot") && !isAICopilotHistoryActive
   const isLegalChatActive =
   location.pathname.includes("/dashboard/legal-chat")
+  const isMayaActive =
+  location.pathname.includes("/dashboard/maya")
   const isRedTeamSimulatorActive = location.pathname.includes("red-team-simulator")
   const isDraftGeneratorActive = location.pathname.includes("draft-generator")
   const isDraftHistoryActive = location.pathname.includes("draft-history")
@@ -333,6 +335,7 @@ const QuickAction = ({ to, icon: Icon, title, description }: any) => (
 <NavItem to="/dashboard/decision-intelligence" icon={Target} label="DNA do Juiz — IA Preditiva" description="Estratégia do caso: como o juízo decide e qual tese usar." active={isDecisionIntelligenceActive} />
 <NavItem to="/dashboard/draft-generator" icon={Wand2} label="Escrever peça" description="Com decisões reais da sua vara." active={isDraftGeneratorActive} />
 <NavItem to="/dashboard/legal-chat" icon={Brain} label="Assistente IA" description="Pergunte e pesquise." active={isLegalChatActive} />
+<NavItem to="/dashboard/maya" icon={Sparkles} label="Maya" description="Prazos e próximos passos do seu processo." active={isMayaActive} />
 <NavItem to="/dashboard/notifications" icon={Bell} label="Alertas" description="O que precisa da sua atenção." active={isNotificationsActive} badge={notificationUnreadCount > 0 ? String(notificationUnreadCount) : undefined} />
 <button type="button" aria-expanded={showAllTools} onClick={() => setShowAllTools(v => !v)} className="w-full flex items-center justify-between rounded-lg border border-border px-4 py-3 text-sm font-semibold text-foreground hover:bg-muted"><span>{showAllTools ? "Ocultar ferramentas" : "Mais ferramentas"}</span>{showAllTools ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</button>
 {showAllTools && <div className="space-y-2 border-l border-border/60 pl-1">

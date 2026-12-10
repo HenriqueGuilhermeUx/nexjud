@@ -27,12 +27,24 @@ import { GestureHandlerRootView } from "react-native-gesture-handler"
 import {
   ArrowRight, Bell, Brain, Briefcase, CalendarDays, Camera, CheckCircle2,
   ChevronRight, CircleAlert, Clock3, FilePlus2, FileSearch, FileText, Gavel,
-  Home, Link as LinkIcon, ListTodo, LogOut, MessageSquare, Mic, Plus,
+  Home, Link as LinkIcon, ListTodo, LogOut, Mail, MapPin, MessageSquare, Mic, Plus,
   Scale, Search, Send, ShieldCheck, Sparkles, Upload, User, WandSparkles,
 } from "lucide-react-native"
 import type { Session } from "@supabase/supabase-js"
 import { supabase } from "./src/lib/supabase"
 import { TOOL_GROUPS } from "./src/toolCatalog"
+import {
+  FREE_DAILY_LIMIT,
+  SEU_DIREITO_TOPICS,
+  SeuDireitoLimitError,
+  askQuestion,
+  getAnonymousId,
+  getRegisteredIdentity,
+  getRemainingToday,
+  saveRegisteredIdentity,
+  submitLead,
+} from "./src/services/seuDireito"
+import type { SeuDireitoResult, SeuDireitoTopic } from "./src/services/seuDireito"
 
 const Stack = createNativeStackNavigator()
 const Tabs = createBottomTabNavigator()
@@ -384,6 +396,7 @@ function HomeScreen({ navigation }: any) {
     { title: "Fortalecer uma peça", subtitle: "Rascunho e argumentos", icon: FilePlus2, parent: "Studio" },
     { title: "Treinar argumentos", subtitle: "Prepare audiência e sustentação", icon: Gavel, parent: "HearingPicker" },
     { title: "Perguntar à IA", subtitle: "Legal Brain contextual", icon: Brain, route: "IA" },
+    { title: "Tire sua dúvida", subtitle: "Seu Direito by NexJud — gratuito", icon: Scale, parent: "SeuDireito" },
     { title: "Consultar casos", subtitle: "Dossiês e estratégia", icon: Briefcase, route: "Casos" },
     { title: "Preparar minuta", subtitle: "Peças e documentos com IA", icon: WandSparkles, parent: "Studio" },
     ...(Platform.OS === "ios" ? [] : [{ title: "Ferramentas avançadas", subtitle: "Inteligência e estratégia completas", icon: Sparkles, parent: "AdvancedTools" }]),
@@ -1028,6 +1041,219 @@ function AnalysisBlock({ title, items, icon }: any) {
   return <View style={styles.card}><View style={styles.inline}>{icon}<Text style={styles.cardTitle}>{title}</Text></View>{values.length ? values.map((item: any, index: number) => <Text key={index} style={styles.body}>• {typeof item === "string" ? item : item.label || item.text || JSON.stringify(item)}</Text>) : <Text style={styles.helper}>Ainda não há evidência suficiente para afirmar este ponto.</Text>}</View>
 }
 
+/**
+ * "Seu Direito by NexJud" — IA jurídica gratuita dentro do NexJud Companion.
+ * Spec: workspace/proactivity/ecossistema-ia-juridica-especificacao.md
+ *
+ * Fluxo: pergunta em linguagem comum → resposta em 3 partes com fundamento real
+ * → funil "Quer a análise do seu caso?" → teste de CNJ gratuito (CourtAnalysis)
+ * → lead interno (fase 1: triagem interna, sem repasse externo).
+ *
+ * Guardrails: disclaimer visível; nunca promete resultado, prazo ou valor;
+ * pergunta sensível vai para humano, sem resposta automática; sem fonte real,
+ * a function não cita lei nem decisão (o client só repassa o que veio).
+ * Regra de linguagem: âncora em "seu processo"; a vara é o lugar onde ele
+ * tramita — nunca "sua vara" solta.
+ */
+function SeuDireitoScreen({ navigation }: any) {
+  const [topic, setTopic] = useState<SeuDireitoTopic | null>(null)
+  const [question, setQuestion] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [remaining, setRemaining] = useState<number | null>(null)
+  const [result, setResult] = useState<SeuDireitoResult | null>(null)
+  const [phase, setPhase] = useState<"ask" | "answer" | "human" | "lead" | "limit" | "done">("ask")
+  const [errorText, setErrorText] = useState("")
+  const [leadName, setLeadName] = useState("")
+  const [leadContact, setLeadContact] = useState("")
+  const [leadRegion, setLeadRegion] = useState("")
+  const [leadConsent, setLeadConsent] = useState(false)
+  const [leadSending, setLeadSending] = useState(false)
+  const [leadError, setLeadError] = useState("")
+
+  useEffect(() => {
+    getRemainingToday().then(setRemaining).catch(() => setRemaining(FREE_DAILY_LIMIT))
+    getRegisteredIdentity().then(identity => {
+      if (identity) { setLeadName(identity.name); setLeadContact(identity.email) }
+    }).catch(() => undefined)
+    // Garante o device id anônimo (vincula as 3 perguntas gratuitas do dia).
+    getAnonymousId().catch(() => undefined)
+  }, [])
+
+  const selectedTopic = SEU_DIREITO_TOPICS.find(t => t.id === topic)
+
+  function openLead(from: "limit" | "human" | "funnel") {
+    setLeadError("")
+    setPhase(from === "limit" ? "limit" : "lead")
+  }
+
+  async function ask() {
+    if (loading) return
+    if ((remaining ?? FREE_DAILY_LIMIT) <= 0) { setPhase("limit"); return }
+    if (!(await confirmIosAiConsent())) return
+    setLoading(true); setErrorText(""); setResult(null)
+    try {
+      const answer = await askQuestion({}, { question, topic })
+      setResult(answer)
+      setRemaining(answer.remainingToday ?? (await getRemainingToday()))
+      setPhase(answer.needsHuman ? "human" : "answer")
+    } catch (error: any) {
+      if (error instanceof SeuDireitoLimitError) { setPhase("limit"); return }
+      const message = error?.message || "Não foi possível responder agora. Tente novamente."
+      setErrorText(message)
+      Alert.alert("Seu Direito indisponível", message)
+    } finally { setLoading(false) }
+  }
+
+  async function sendLead() {
+    if (leadSending) return
+    if (!topic) { setLeadError("Escolha a área do direito do seu caso."); return }
+    setLeadSending(true); setLeadError("")
+    try {
+      const name = leadName.trim()
+      const contact = leadContact.trim()
+      await submitLead({}, { name, contact, topic, region: leadRegion, questionId: result?.questionId, consent: leadConsent })
+      await saveRegisteredIdentity({}, { name, email: contact.includes("@") ? contact : "" }).catch(() => undefined)
+      setPhase("done")
+    } catch (error: any) {
+      setLeadError(error?.message || "Não foi possível enviar agora. Tente novamente.")
+    } finally { setLeadSending(false) }
+  }
+
+  const leadTitle = phase === "limit"
+    ? "Continue com cadastro"
+    : phase === "human"
+      ? "Falar com um advogado"
+      : "Quer a análise do seu caso?"
+  const leadSubtitle = phase === "limit"
+    ? `Você usou suas ${FREE_DAILY_LIMIT} perguntas gratuitas de hoje. Deixe nome e e-mail para continuar — a triagem é interna do NexJud, sem repasse externo.`
+    : "Deixe seus dados e um advogado do NexJud entra em contato. Fase 1: triagem interna, sem repasse externo."
+
+  return (
+    <ScrollView style={styles.safe} contentContainerStyle={styles.page}>
+      <Pressable onPress={() => navigation.goBack()}><Text style={styles.linkTextSmall}>← Voltar</Text></Pressable>
+      <ScreenTitle
+        eyebrow="SEU DIREITO BY NEXJUD"
+        title="Tire sua dúvida"
+        subtitle="Pergunte em linguagem comum e receba uma resposta simples, com fundamento e os próximos passos. Grátis: 3 perguntas por dia, sem cadastro."
+      />
+      <View style={styles.inline}>
+        <ShieldCheck color={colors.success} size={18} />
+        <Text style={styles.helper}>
+          {remaining == null ? "Carregando suas perguntas de hoje..." : `Você ainda tem ${remaining} de ${FREE_DAILY_LIMIT} perguntas gratuitas hoje.`}
+        </Text>
+      </View>
+
+      {phase === "ask" || phase === "answer" ? <>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Qual é o tema da sua dúvida?</Text>
+          <View style={styles.wrap}>
+            {SEU_DIREITO_TOPICS.map(t => (
+              <Pressable key={t.id} onPress={() => setTopic(topic === t.id ? null : t.id)} style={[styles.chip, styles.topicChip, topic === t.id ? styles.chipActive : null]}>
+                <Text style={styles.body}>{t.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.helper}>{selectedTopic ? selectedTopic.hint : "O tema ajuda a resposta — mas você pode perguntar sem escolher."}</Text>
+          <TextInput
+            style={[styles.input, styles.textarea, { minHeight: 110 }]}
+            placeholder="Escreva sua dúvida como você falaria. Ex.: fui demitido sem justa causa, o que recebo?"
+            placeholderTextColor={colors.muted}
+            multiline
+            value={question}
+            onChangeText={setQuestion}
+          />
+          <Button label={loading ? "PERGUNTANDO..." : "PERGUNTAR"} onPress={() => { void ask() }} disabled={loading || !question.trim()} icon={loading ? <ActivityIndicator color="#fff" /> : <Send color="#fff" size={18} />} />
+        </View>
+        {errorText ? <View style={styles.card}><View style={styles.inline}><CircleAlert color={colors.warning} size={20} /><Text style={styles.cardTitle}>Não foi possível responder agora</Text></View><Text style={styles.helper}>{errorText}</Text></View> : null}
+      </> : null}
+
+      {phase === "answer" && result?.answer ? <>
+        <View style={styles.card}>
+          <Text style={styles.eyebrow}>RESPOSTA · {selectedTopic?.label?.toUpperCase() || result.topic?.toUpperCase() || "GERAL"}</Text>
+          <Text style={styles.cardTitle}>O que a lei diz</Text>
+          <Text style={styles.body}>{result.answer.o_que_a_lei_diz}</Text>
+          <Text style={styles.cardTitle}>O que isso significa no seu caso</Text>
+          <Text style={styles.body}>{result.answer.o_que_significa}</Text>
+          <Text style={styles.cardTitle}>Próximos passos</Text>
+          <Text style={styles.body}>{result.answer.proximos_passos}</Text>
+        </View>
+        {result.sources.length ? <View style={styles.card}>
+          <Text style={styles.cardTitle}>Fundamento</Text>
+          {result.sources.map((source, index) => (
+            <Pressable key={index} style={styles.rowCard} onPress={() => source.url && Linking.openURL(source.url)}>
+              <FileText color={colors.primary} size={18} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.helper}>{source.type === "lei" ? "LEI" : "DECISÃO"}</Text>
+                <Text style={styles.body}>{source.ref}</Text>
+                {source.url ? <Text style={styles.linkTextSmall}>Abrir fonte →</Text> : null}
+              </View>
+            </Pressable>
+          ))}
+          <Text style={styles.helper}>Toda afirmação de direito vem com fundamento real. Sem fonte, a resposta diz que não encontrou — nunca inventa citação.</Text>
+        </View> : <View style={styles.card}><Text style={styles.helper}>Não encontramos fundamento oficial para esta dúvida. Os próximos passos acima valem mesmo assim — e um advogado pode confirmar o seu caso.</Text></View>}
+        <View style={styles.statusCard}>
+          <Scale color={colors.primary} size={21} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>Quer a análise do seu caso?</Text>
+            <Text style={styles.body}>Se a sua dúvida é sobre um processo em andamento, teste o número CNJ grátis: mostramos como o juízo tem decidido na vara judicial onde seu processo tramita.</Text>
+          </View>
+        </View>
+        <Button label="TESTAR MEU PROCESSO (CNJ GRÁTIS)" onPress={() => navigation.navigate("CourtAnalysis")} icon={<Search color="#fff" size={18} />} />
+        <Button label="QUERO FALAR COM UM ADVOGADO" secondary onPress={() => openLead("funnel")} icon={<MessageSquare color={colors.primary} size={18} />} />
+        <Button label="FAZER OUTRA PERGUNTA" secondary onPress={() => { setPhase("ask"); setQuestion(""); setResult(null) }} />
+      </> : null}
+
+      {phase === "human" ? <>
+        <View style={styles.card}>
+          <View style={styles.inline}><ShieldCheck color={colors.warning} size={20} /><Text style={styles.cardTitle}>Este assunto vai para atendimento humano</Text></View>
+          <Text style={styles.body}>Assuntos como criminal, violência doméstica ou urgência não recebem resposta automática. Um advogado do NexJud atende o seu caso diretamente.</Text>
+          <Text style={styles.helper}>Se você está em risco imediato, ligue 190 (Polícia Militar) ou 180 (Central de Atendimento à Mulher).</Text>
+        </View>
+        <Button label="FALAR COM UM ADVOGADO" onPress={() => openLead("human")} icon={<MessageSquare color="#fff" size={18} />} />
+        <Button label="VOLTAR" secondary onPress={() => setPhase("ask")} />
+      </> : null}
+
+      {phase === "lead" || phase === "limit" ? <>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>{leadTitle}</Text>
+          <Text style={styles.helper}>{leadSubtitle}</Text>
+          <TextInput style={styles.input} placeholder="Seu nome" placeholderTextColor={colors.muted} value={leadName} onChangeText={setLeadName} autoCapitalize="words" />
+          <TextInput style={styles.input} placeholder="E-mail ou WhatsApp" placeholderTextColor={colors.muted} value={leadContact} onChangeText={setLeadContact} autoCapitalize="none" keyboardType="email-address" />
+          <View style={styles.inline}><MapPin color={colors.primary} size={18} /><Text style={styles.cardTitle}>Região</Text></View>
+          <TextInput style={styles.input} placeholder="UF — ex.: SP (opcional)" placeholderTextColor={colors.muted} value={leadRegion} onChangeText={text => setLeadRegion(text.toUpperCase().slice(0, 2))} autoCapitalize="characters" maxLength={2} />
+          <Text style={styles.helper}>A região e a área do direito servem para o rodízio da fase 2 (advogados por região e especialidade). No v1, a triagem é interna.</Text>
+          <View style={styles.inline}><Mail color={colors.primary} size={18} /><Text style={styles.cardTitle}>Área do direito (especialidade)</Text></View>
+          <View style={styles.wrap}>
+            {SEU_DIREITO_TOPICS.map(t => (
+              <Pressable key={t.id} onPress={() => setTopic(t.id)} style={[styles.chip, styles.topicChip, topic === t.id ? styles.chipActive : null]}>
+                <Text style={styles.body}>{t.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable style={styles.inline} onPress={() => setLeadConsent(!leadConsent)}>
+            <View style={[styles.consentBox, leadConsent ? styles.consentBoxChecked : null]}>{leadConsent ? <CheckCircle2 color="#fff" size={18} /> : null}</View>
+            <Text style={[styles.helper, { flex: 1 }]}>Autorizo o NexJud a entrar em contato comigo sobre o meu caso.</Text>
+          </Pressable>
+          {leadError ? <Text style={styles.helper}>{leadError}</Text> : null}
+          <Button label={leadSending ? "ENVIANDO..." : "ENVIAR"} onPress={() => { void sendLead() }} disabled={leadSending} icon={leadSending ? <ActivityIndicator color="#fff" /> : <Send color="#fff" size={18} />} />
+        </View>
+        <Button label="VOLTAR" secondary onPress={() => setPhase(result?.answer ? "answer" : "ask")} />
+      </> : null}
+
+      {phase === "done" ? <>
+        <View style={styles.card}>
+          <View style={styles.inline}><CheckCircle2 color={colors.success} size={20} /><Text style={styles.cardTitle}>Recebemos seu contato</Text></View>
+          <Text style={styles.body}>Um advogado do NexJud vai entrar em contato com você. Seus dados ficam com o NexJud para triagem interna — sem repasse externo.</Text>
+        </View>
+        <Button label="TESTAR MEU PROCESSO (CNJ GRÁTIS)" onPress={() => navigation.navigate("CourtAnalysis")} icon={<Search color="#fff" size={18} />} />
+        <Button label="FAZER OUTRA PERGUNTA" secondary onPress={() => { setPhase("ask"); setQuestion(""); setResult(null) }} />
+      </> : null}
+
+      <Text style={styles.disclaimer}>O Seu Direito informa e organiza — não é advogada e não substitui uma consulta jurídica. Nenhuma resposta promete resultado, prazo ou valor. Confira cada fundamento na fonte indicada.</Text>
+    </ScrollView>
+  )
+}
+
 function MainTabs() {
   return (
     <Tabs.Navigator screenOptions={{ headerShown: false, tabBarStyle: styles.tabBar, tabBarActiveTintColor: colors.primary, tabBarInactiveTintColor: colors.muted, tabBarLabelStyle: styles.tabLabel }}>
@@ -1059,6 +1285,7 @@ export default function App() {
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {session ? <>
             <Stack.Screen name="Main" component={MainTabs} />
+            <Stack.Screen name="SeuDireito" component={SeuDireitoScreen} />
             <Stack.Screen name="CourtAnalysis" component={CourtAnalysisScreen} />
             <Stack.Screen name="AdvancedTools" component={AdvancedToolsScreen} />
             <Stack.Screen name="CaseDetail" component={CaseDetailScreen} />
@@ -1120,6 +1347,9 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   chip: { color: colors.muted, fontSize: 11, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: colors.cardAlt },
   chipActive: { borderWidth: 1, borderColor: colors.primary },
+  topicChip: { paddingHorizontal: 14, paddingVertical: 10, fontSize: 13, borderWidth: 1, borderColor: colors.border },
+  consentBox: { width: 26, height: 26, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardAlt, alignItems: "center", justifyContent: "center" },
+  consentBoxChecked: { borderColor: colors.primary, backgroundColor: colors.primary },
   horizontalChips: { gap: 8, paddingVertical: 3 },
   selectorChip: { maxWidth: 190, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 99, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   selectorChipActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },

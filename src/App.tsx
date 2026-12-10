@@ -42,6 +42,8 @@ import ChiefLegalOfficer from "@/pages/ChiefLegalOfficer"
 import AICopilot from "@/pages/AICopilot"
 import AICopilotHistory from "@/pages/AICopilotHistory"
 import LegalChat from "@/pages/LegalChat"
+import SeuDireito from "@/pages/SeuDireito"
+import { isSeuDireitoHost } from "@/utils/isSeuDireitoHost"
 import KnowledgeBase from "@/pages/KnowledgeBase"
 import LegalMemory from "@/pages/LegalMemory"
 import LegalCases from "@/pages/LegalCases"
@@ -68,6 +70,16 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  // Subdomínio próprio do Seu Direito (decisão do Henrique, 10/12): o mesmo
+  // deploy serve as duas superfícies e o host decide qual aparece. No
+  // subdomínio, qualquer caminho mostra o Seu Direito — a página principal
+  // do NexJud não é servida ali. No domínio principal não há rota
+  // /seu-direito: a superfície web do Seu Direito vive só no subdomínio.
+  if (typeof window !== "undefined" && isSeuDireitoHost(window.location.hostname)) {
+    return <AuthProvider><BrowserRouter><Routes>
+      <Route path="*" element={<SeuDireito />} />
+    </Routes></BrowserRouter></AuthProvider>
+  }
   return <AuthProvider><BrowserRouter><Routes>
     <Route path="/" element={<Landing />} />
     <Route path="/companion" element={<Companion />} />

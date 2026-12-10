@@ -42,6 +42,7 @@ import ChiefLegalOfficer from "@/pages/ChiefLegalOfficer"
 import AICopilot from "@/pages/AICopilot"
 import AICopilotHistory from "@/pages/AICopilotHistory"
 import LegalChat from "@/pages/LegalChat"
+import SeuDireito from "@/pages/SeuDireito"
 import KnowledgeBase from "@/pages/KnowledgeBase"
 import LegalMemory from "@/pages/LegalMemory"
 import LegalCases from "@/pages/LegalCases"
@@ -70,6 +71,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return <AuthProvider><BrowserRouter><Routes>
     <Route path="/" element={<Landing />} />
+    <Route path="/seu-direito" element={<SeuDireito />} />
     <Route path="/companion" element={<Companion />} />
     <Route path="/app/*" element={<CompanionPWA />} />
     <Route path="/privacy" element={<PrivacyPolicy />} /><Route path="/terms" element={<TermsOfUse />} /><Route path="/support" element={<Support />} /><Route path="/account-deletion" element={<AccountDeletion />} /><Route path="/data-deletion" element={<DataDeletion />} />

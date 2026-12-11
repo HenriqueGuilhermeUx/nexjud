@@ -1,6 +1,7 @@
 /**
  * Limites/flag de UI do DocWallet escondido no NexJud (frente D).
- * Espelho de netlify/lib/docwalletHidden.mjs (fonte server-side); a chave de
+ * Espelho de netlify/lib/docwalletHidden.mjs (fonte server-side; plano real
+ * enterprise_plus mapeia para "plus" no servidor); a chave de
  * API nunca fica aqui. UI desligada sem VITE_DOCWALLET_HIDDEN_ENABLED=true.
  */
 export const DOCWALLET_PLAN_LIMITS = {

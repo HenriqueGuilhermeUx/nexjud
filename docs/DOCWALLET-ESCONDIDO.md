@@ -1,73 +1,101 @@
-# DocWallet escondido no NexJud (frente D, 11/12/2026)
+# DocWallet escondido no NexJud (frente D + rodada 2 reconciliacao, 11/12/2026)
 
 Decisao do Henrique: quem paga o produto usa documentos/assinaturas por dentro,
 sem marca DocWallet gritante, **com limites por plano do produto de origem**.
 
 ## Estado
 
-- Esta PR e **aditiva e desligada por padrao** (`DOCWALLET_HIDDEN_ENABLED` != `true`
-  = nenhuma chamada de rede, nenhuma mudanca de fluxo atual).
-- O contrato de servico (API key por produto, webhook HMAC, quotas/mediacao) e da
-  frente A no `docwallet-backend` e **ainda nao esta no main** na data desta PR.
-  O cliente aqui e escrito contra o contrato proposto abaixo — nao esta live.
-- Assinatura hoje no backend: texto canonico; PDF real depende da frente A/B.
-- Casos de uso: contrato de honorarios/procuracao/termo do cliente.
+- PR draft aditiva e **desligada por padrao** (`DOCWALLET_HIDDEN_ENABLED` !=
+  `true` = rotas 503, UI invisivel, nenhuma chamada de rede).
+- Rodada 2: cliente reconciliado ao **contrato real** da PR
+  `docwallet-backend#41` (branch `draft/docwallet-tinindo-backend-p0p1`,
+  `dw_service_api.py`), que segue em draft e com
+  `DOCWALLET_SERVICE_API_ENABLED=false` (rotas 404 la). Nada esta live.
+- UI montada em `/dashboard/documentos-assinaturas` (import + rota em
+  App.tsx; sem link de navegacao ate a PR Maya #142 sair do caminho);
+  functions `docwallet-documents`/`docwallet-webhook` flag off = 503.
 
-## Limites propostos por plano (mensal, por workspace)
-
-| Plano | Preco/mes | Docs ativos | Assin. eletronicas | Assin. ICP | Custo Lacuna max (R$ 0,50/ICP) | % do preco |
-|---|---|---|---|---|---|---|
-| pro | R$ 197 | 300 | 30 | 10 | R$ 5.00 | 2.5% |
-| intelligence | R$ 397 | 1000 | 80 | 25 | R$ 12.50 | 3.1% |
-| enterprise | R$ 797 | 3000 | 200 | 60 | R$ 30.00 | 3.8% |
-| plus | R$ 1497 | 10000 | 500 | 120 | R$ 60.00 | 4.0% |
-
-Justificativa: assinatura eletronica tem custo marginal ~zero (OTP/e-mail); o custo
-variavel real e ICP/Lacuna. Teto de ICP dimensionado para o custo maximo ficar
-entre ~1,5% e ~5% do preco do plano (feature escondida, nao e o produto principal;
-no DocWallet standalone a franquia chega a 10-15%). Excedente: pacote +10 ICP
-R$ 9,90 (preco ja existente no DocWallet) ou upgrade de plano. Aviso em 80%.
-A quota e imposta no backend DocWallet (fonte da verdade); o cliente so pre-checa.
-
-## Contrato proposto (frente A)
+## Contrato REAL (backend #41)
 
 ```
-POST /api/service/v1/documents        Authorization: Bearer <DOCWALLET_API_KEY do nexjud>
-                                      X-DocWallet-Product: nexjud
-                                      Idempotency-Key: <produto>:<external_ref>
-  { external_ref, title, kind, content_text|null, file_base64|null,
-    parties[{name,email,role?}], signature_mode: electronic|icp,
-    workspace_ref, user_ref, plan_code }
-  -> 201 { document:{id,status}, signature:{id,status} } | 402 quota_exceeded
-GET  /api/service/v1/documents/:id    -> status + evidencias
-GET  /api/service/v1/usage?workspace_ref=&period=YYYY-MM -> uso x limites
-Webhook -> POST <produto>/api/docwallet/webhook (ou equivalente)
-  header x-docwallet-signature: t=<unix>,v1=<HMAC-SHA256 de t.rawBody>
-  eventos: signature.completed | signature.declined | signature.expired | document.created
+Auth: Authorization: Bearer dwsk_<prefix>.<segredo>  (produto vem da conta
+      da chave; NAO existe header X-DocWallet-Product)
+      Escopos: documents:write/read, signatures:write/read, usage:write/read
+POST /api/service/v1/documents   {title, content_text|pdf_base64, filename?,
+                                  external_ref?}
+  -> 201 {success, document:{id,title,filename,sha256,sizeBytes,externalRef}}
+     (so guarda; NAO cria assinatura)
+GET  /api/service/v1/documents/:id
+POST /api/service/v1/signatures  {title, content|pdf_base64, filename?,
+                                  parties[{name,email,phone?}],
+                                  signature_mode: electronic|icp}
+  (alias: POST /api/service/v1/contracts, mesmo handler)
+  -> 201 {success, signature:{id,title,status,mode,source:{kind:
+     uploaded_pdf|text_fallback}, parties[{id,name,email,url:/sign/<codigo>}]}}
+GET  /api/service/v1/signatures/:id -> status, hashes, source, parties
+GET  /api/service/v1/usage -> {product,originPlan,period,
+     usage:{documents,signatures,icp,whatsapp}, quotas:{...}}
+     (mes corrente, AGREGADO da conta do produto; sem workspace/periodo)
+POST /api/service/v1/usage/events {kind, n}
+Erros: {success:false,error} — 400 validacao, 401 chave invalida/expirada,
+  403 escopo/conta inativa, 404 flag backend off ou recurso de outra conta,
+  409 Idempotency-Key reusada com outro payload, 413 >25 MB,
+  402 {code:"service_quota", limit:{kind,limit,used}}, 503 assinatura fora.
+Idempotency-Key: max 180 chars, unica por conta; replay mesmo payload
+  devolve a resposta gravada (201). Cliente usa
+  nexjud:<userId>:<externalRef> (hash se passar de 180).
+Webhook: SO signature.completed, via cron `flask service-webhooks` no
+  backend, header X-DocWallet-Signature: t=<unix>,v1=<HMAC-SHA256 "t.rawBody">
+  + X-DocWallet-Event-Id; payload {eventId,type,product,signature:{id,title,
+  status,finalHash,completedAt}}; retry/backoff, dedupe pelo eventId.
 ```
 
-## Envs novas (so nomes; valores fora do repo)
+Divergencias do contrato proposto (frente D) corrigidas no cliente:
+documento+assinatura numa chamada so (agora 2), `file_base64`->`pdf_base64`,
+`content_text` na assinatura -> `content`, header de produto removido,
+`kind/workspace_ref/user_ref/plan_code` nao sao enviados (backend ignora;
+workspace vai na idempotency-key e no external_ref do documento),
+402 `quota_exceeded` -> `service_quota` com `limit`, usage sem query,
+webhook sem declined/expired/document.created.
 
-- `DOCWALLET_HIDDEN_ENABLED` (server; default desligado)
-- `DOCWALLET_BASE_URL`, `DOCWALLET_API_KEY`, `DOCWALLET_WEBHOOK_SECRET` (server-only)
-- Flag de UI quando houver: ver `.env.example` (prefixo publico, so liga a tela).
+## Quotas — atencao
 
-## Checklist Henrique / ordem de ligacao
+Backend impoe teto **agregado da conta nexjud** por mes (origin_plan da conta
+ou override `quotas`), nao por escritorio nem pelo plano do advogado. Os
+limites abaixo sao a franquia prometida por plano; **antes de producao** e
+preciso medicao local persistida por usuario (tabela propria, nao criada
+nesta PR) e dimensionar o teto agregado. Eletronica conta `signatures`, ICP
+conta so `icp`, documento conta `documents`.
 
-1. Frente A entrega API keys + webhook + quotas no docwallet-backend (draft -> review).
-2. Emitir a chave do produto `nexjud` e o segredo de webhook; cadastrar nos dois lados.
-3. Ligar `DOCWALLET_HIDDEN_ENABLED=true` primeiro em staging/preview, 1 workspace piloto.
-4. Testar: documento eletronico, ICP (1 assinatura real), webhook, estouro de quota.
-5. So depois ligar em producao e anunciar dentro do produto (sem prometer PDF real
-   enquanto a frente A/B nao entregar).
+| Plano | Preco/mes | Docs/mes | Assin. eletronicas | Assin. ICP | Custo Lacuna max (R$ 0,50/ICP) |
+|---|---|---|---|---|---|
+| pro | R$ 197 | 300 | 30 | 10 | R$ 5.00 (2.5%) |
+| intelligence | R$ 397 | 1000 | 80 | 25 | R$ 12.50 (3.1%) |
+| enterprise | R$ 797 | 3000 | 200 | 60 | R$ 30.00 (3.8%) |
+| plus (enterprise_plus) | R$ 1.497 | 10000 | 500 | 120 | R$ 60.00 (4.0%) |
 
-## Especifico NexJud
+Trial/cancelado nao tem franquia (403 plan_not_included). Workspace = usuario
+da sessao Supabase e plano vem de `subscriptions` com o JWT do usuario (RLS),
+nunca do corpo — a frente D aceitava planCode do corpo, corrigido na rodada 2.
+ICP juridico exige confirmacao humana explicita na UI (checkbox) e
+`icpConfirmed=true` na function. Nunca enviar texto de processo/cliente alem
+do proprio documento a assinar.
 
-- Nenhum DocWallet existia; `VITE_ZAPSIGN_API_TOKEN` orfao no .env.example segue
-  intocado (decisao ZapSign x DocWallet e do Henrique; esta PR nao remove nada).
-- Procuracao/contrato ICP: exigir confirmacao humana explicita na UI antes de
-  disparar (documento juridico sensivel). Nunca enviar texto de processo/cliente
-  alem do proprio documento a assinar.
-- Webhook: criar `netlify/functions/docwallet-webhook.mjs` usando
-  `verifyDocWalletWebhook` quando a frente A definir o destino (spec no doc).
+## Pendencias antes de ligar
 
+1. Backend #41 merge/deploy + flag/master key + conta/chave nexjud com
+   escopos, quotas agregadas e webhook_url apontando para
+   `/.netlify/functions/docwallet-webhook` (receiver ja nesta PR, flag off
+   503, HMAC validado; ainda nao persiste — dedupe eventId ao persistir).
+2. Medicao local por usuario + mapeamento externalRef/signatureId (backend
+   nao guarda workspace; assinatura nem external_ref).
+3. Link de navegacao no Dashboard (arquivo da PR Maya #142; rota
+   /dashboard/documentos-assinaturas ja montada, invisivel com flag off).
+4. Decidir DocWallet x ZapSign (`VITE_ZAPSIGN_API_TOKEN` orfao intocado);
+   staging 1 escritorio piloto: honorarios eletronico, procuracao ICP real,
+   webhook, quota, replay idempotente.
+
+## Envs (so nomes)
+
+Server: `DOCWALLET_HIDDEN_ENABLED=false`, `DOCWALLET_BASE_URL`,
+`DOCWALLET_API_KEY`, `DOCWALLET_WEBHOOK_SECRET`. UI: `VITE_DOCWALLET_HIDDEN_ENABLED=false`.

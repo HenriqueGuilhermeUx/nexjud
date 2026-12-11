@@ -1,0 +1,70 @@
+import { describe, expect, it, vi, afterEach } from "vitest"
+import {
+  getStoredAttribution,
+  hasUtm,
+  initMetaPixel,
+  parseUtmParams,
+  trackCnjTestCompleted,
+  UTM_STORAGE_KEY,
+} from "./marketingAttribution"
+
+afterEach(() => {
+  delete (globalThis as { fbq?: unknown }).fbq
+  delete (globalThis as { gtag?: unknown }).gtag
+  vi.restoreAllMocks()
+})
+
+describe("parseUtmParams", () => {
+  it("extrai só as UTMs conhecidas", () => {
+    const parsed = parseUtmParams("?utm_source=meta&utm_medium=cpc&utm_campaign=nexjud_teste_cnj&utm_content=consumidor&foo=bar")
+    expect(parsed).toEqual({
+      utm_source: "meta",
+      utm_medium: "cpc",
+      utm_campaign: "nexjud_teste_cnj",
+      utm_content: "consumidor",
+    })
+    expect(hasUtm(parsed)).toBe(true)
+  })
+
+  it("sem UTM, retorna vazio", () => {
+    expect(parseUtmParams("")).toEqual({})
+    expect(hasUtm({})).toBe(false)
+  })
+})
+
+describe("trackCnjTestCompleted", () => {
+  it("dispara CnjTestCompleted no pixel com as UTMs guardadas, sem CNJ", () => {
+    const fbq = vi.fn()
+    ;(globalThis as { fbq?: unknown }).fbq = fbq
+    const storage = new Map([[UTM_STORAGE_KEY, JSON.stringify({ utm_source: "meta", utm_content: "trabalhista" })]])
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    })
+    trackCnjTestCompleted({ court_alias: "trt2" })
+    expect(fbq).toHaveBeenCalledWith("trackCustom", "CnjTestCompleted", {
+      court_alias: "trt2",
+      utm_source: "meta",
+      utm_content: "trabalhista",
+    })
+    expect(JSON.stringify(fbq.mock.calls)).not.toMatch(/\d{7}-\d{2}/)
+    vi.unstubAllGlobals()
+  })
+
+  it("sem pixel, é no-op e não lança", () => {
+    expect(() => trackCnjTestCompleted()).not.toThrow()
+  })
+})
+
+describe("initMetaPixel / getStoredAttribution", () => {
+  it("sem ID configurado, não carrega nada", () => {
+    expect(initMetaPixel(undefined)).toBe(false)
+    expect(initMetaPixel("")).toBe(false)
+    expect(initMetaPixel("não-numérico")).toBe(false)
+  })
+
+  it("atribuição inválida no storage retorna vazio", () => {
+    expect(getStoredAttribution({ getItem: () => "quebrado{" })).toEqual({})
+    expect(getStoredAttribution({ getItem: () => null })).toEqual({})
+  })
+})

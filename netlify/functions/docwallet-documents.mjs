@@ -65,7 +65,7 @@ function sendError(e) {
       : e.code === "too_large" ? 413
       : e.code === "idempotency_conflict" ? 409
       : e.code === "disabled" || e.code === "not_configured" ? 503 : 502;
-    return json(status, { ok: false, error: e.code, message: e.message, limit: e.limit ?? null });
+    return json(status, { ok: false, error: e.code, message: e.message, limit: e.limit ?? null, quota: e.quota ?? null });
   }
   return json(502, { ok: false, error: "upstream" });
 }
@@ -85,7 +85,7 @@ export default async (req) => {
         const signature = await getDocWalletSignature(signatureId, { env: serviceEnv() });
         return json(200, { ok: true, plan, signature });
       }
-      const backendUsage = await getDocWalletUsage({ env: serviceEnv() }).catch(() => null);
+      const backendUsage = await getDocWalletUsage({ env: serviceEnv(), workspaceRef: user.id }).catch(() => null);
       return json(200, { ok: true, plan, limits: DOCWALLET_PLAN_LIMITS[plan], backendUsage });
     } catch (e) { return sendError(e); }
   }
@@ -94,6 +94,9 @@ export default async (req) => {
   let body;
   try { body = await req.json(); } catch { return json(400, { ok: false, error: "invalid_json" }); }
   const signatureMode = body.signatureMode === "icp" ? "icp" : "electronic";
+  if (signatureMode === "icp" && typeof body.pdfBase64 !== "string")
+    return json(400, { ok: false, error: "icp_requires_pdf",
+      message: "Assinatura ICP-Brasil exige o PDF original." });
   if (signatureMode === "icp" && body.icpConfirmed !== true)
     return json(400, { ok: false, error: "icp_confirmation_required",
       message: "Assinatura ICP-Brasil exige confirmacao explicita." });
@@ -103,7 +106,9 @@ export default async (req) => {
     return json(400, { ok: false, error: "validation", message: "Informe referencia e titulo." });
   try {
     const out = await createDocWalletSignature({
-      externalRef, workspaceRef: user.id, title,
+      // workspace = usuario da sessao; plano de subscriptions; limites
+      // derivados da tabela no nucleo, nunca do corpo do browser.
+      externalRef, workspaceRef: user.id, planCode: plan, title,
       contentText: typeof body.contentText === "string" ? body.contentText : undefined,
       pdfBase64: typeof body.pdfBase64 === "string" ? body.pdfBase64 : undefined,
       filename: typeof body.filename === "string" ? body.filename : undefined,

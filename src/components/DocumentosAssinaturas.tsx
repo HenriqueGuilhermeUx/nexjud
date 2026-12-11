@@ -60,6 +60,7 @@ export default function DocumentosAssinaturas() {
     setError(""); setResult(null);
     if (!title.trim() || (!contentText.trim() && !pdfBase64)) { setError("Informe titulo e texto ou PDF."); return; }
     if (!party.name.trim() || !party.email.trim()) { setError("Informe nome e e-mail de quem assina."); return; }
+    if (mode === "icp" && !pdfBase64) { setError("Assinatura ICP-Brasil exige anexar o PDF original (texto so vai na eletronica)."); return; }
     if (mode === "icp" && !icpConfirmed) { setError("Confirme explicitamente o envio ICP-Brasil."); return; }
     setBusy(true);
     try {
@@ -113,7 +114,7 @@ export default function DocumentosAssinaturas() {
           assinatura ICP-Brasil, que consome a franquia ICP do meu plano.
         </label>
       )}
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       {result && (
         <div className="space-y-1 text-sm">
           <p>Pedido criado ({result.mode === "icp" ? "ICP-Brasil" : "eletronica"}, status {result.status}).</p>
@@ -123,7 +124,7 @@ export default function DocumentosAssinaturas() {
         </div>
       )}
       <button className="rounded bg-indigo-600 px-4 py-2 text-white disabled:opacity-50"
-        disabled={busy || (mode === "icp" && !icpConfirmed)} onClick={() => void submit()}>
+        disabled={busy || (mode === "icp" && (!icpConfirmed || !pdfBase64))} onClick={() => void submit()}>
         {busy ? "Enviando..." : "Enviar para assinatura"}
       </button>
     </section>

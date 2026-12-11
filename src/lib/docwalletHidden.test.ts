@@ -11,7 +11,7 @@ const env = {
   DOCWALLET_API_KEY: "dwsk_abc123.segredo",
 };
 const input = {
-  externalRef: "hon-1", workspaceRef: "user-1", title: "Contrato de honorarios",
+  externalRef: "hon-1", workspaceRef: "user-1", planCode: "pro", title: "Contrato de honorarios",
   contentText: "texto", parties: [{ name: "Cliente", email: "C@example.com" }],
   signatureMode: "electronic",
 };
@@ -59,15 +59,20 @@ describe("contrato real #41 (mock)", () => {
     expect(init.headers["idempotency-key"]).toBe("nexjud:user-1:sig:hon-1");
     const sent = JSON.parse(init.body);
     expect(sent.content).toBe("texto");
-    expect(sent.workspace_ref).toBeUndefined();
+    expect(sent.workspace_ref).toBe("nexjud:user-1");
+    expect(sent.workspace_limits).toEqual(
+      { documents: 300, electronic_signatures: 30, icp_signatures: 10 });
     expect(sent.plan_code).toBeUndefined();
   });
   it("PDF ICP: pdf_base64; 402 service_quota mapeado", async () => {
     const fetchFn = vi.fn(async () => jsonRes(
-      { success: false, error: "q", code: "service_quota", limit: { kind: "icp", limit: 10, used: 10 } }, 402));
+      { success: false, error: "q", code: "service_quota", scope: "workspace",
+        metric: "icp_signatures", limit: 10, used: 10,
+        workspace_ref: "nexjud:user-1", period: "2026-12" }, 402));
     await expect(core.createDocWalletSignature(
       { ...input, contentText: undefined, pdfBase64: "JVBERi0=", filename: "h.pdf", signatureMode: "icp" },
-      { env, fetchFn })).rejects.toMatchObject({ code: "quota_exceeded", limit: { kind: "icp" } });
+      { env, fetchFn })).rejects.toMatchObject({ code: "quota_exceeded",
+        quota: { scope: "workspace", metric: "icp_signatures" } });
     expect(JSON.parse((fetchFn.mock.calls[0] as any)[1].body).pdf_base64).toBe("JVBERi0=");
   });
   it("webhook HMAC + parse so signature.completed", () => {
@@ -80,5 +85,21 @@ describe("contrato real #41 (mock)", () => {
     expect(core.verifyDocWalletWebhook(body, `t=${t},v1=${sig}`, secret, t + 3600)).toBe(false);
     expect(core.parseDocWalletWebhook(body).signature.id).toBe("s1");
     expect(core.parseDocWalletWebhook(JSON.stringify({ type: "signature.declined" }))).toBeNull();
+  });
+  it("ICP sem PDF recusado; usage por workspace; dedupe replay", async () => {
+    const fetchFn = vi.fn();
+    await expect(core.createDocWalletSignature(
+      { ...input, signatureMode: "icp" }, { env, fetchFn }))
+      .rejects.toMatchObject({ code: "validation" });
+    expect(fetchFn).not.toHaveBeenCalled();
+    let url = "";
+    await core.getDocWalletUsage({ env, workspaceRef: "user-1", period: "2026-12",
+      fetchFn: async (u: string) => { url = u; return jsonRes({ success: true, usage: {}, quotas: {} }, 200); } });
+    expect(url).toBe("https://dw.example/api/service/v1/usage?workspace_ref=nexjud%3Auser-1&period=2026-12");
+    const seen = new Set<string>(); let processed = 0;
+    const store = { claim: async (id: string) => !seen.has(id) && (seen.add(id), true) };
+    await core.processDocWalletWebhookOnce("e1", store, async () => { processed++; });
+    const replay = await core.processDocWalletWebhookOnce("e1", store, async () => { processed++; });
+    expect(replay.duplicate).toBe(true); expect(processed).toBe(1);
   });
 });

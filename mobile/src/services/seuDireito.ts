@@ -394,9 +394,11 @@ export async function submitLead(
   if (!input.consent) {
     throw new SeuDireitoError("É preciso autorizar o contato para enviar.")
   }
-  const { invoke } = await resolveDeps(deps)
+  const { invoke, storage } = await resolveDeps(deps)
+  const anonymousId = await getAnonymousId({ storage })
   const body: Record<string, unknown> = {
     action: "lead",
+    anonymous_id: anonymousId,
     name,
     contact,
     topic: input.topic,

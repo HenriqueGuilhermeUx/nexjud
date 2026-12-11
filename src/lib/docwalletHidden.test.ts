@@ -2,13 +2,12 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { DOCWALLET_PLAN_LIMITS } from "./docwalletHidden";
 // Nucleo server-side (Netlify Function), contrato real docwallet-backend #41.
-// @ts-expect-error modulo .mjs sem tipos
 import * as core from "../../netlify/lib/docwalletHidden.mjs";
 
 const env = {
   DOCWALLET_HIDDEN_ENABLED: "true",
   DOCWALLET_BASE_URL: "https://dw.example",
-  DOCWALLET_API_KEY: "dwsk_abc123.segredo",
+  DOCWALLET_API_KEY: "test-key-not-real",
 };
 const input = {
   externalRef: "hon-1", workspaceRef: "user-1", planCode: "pro", title: "Contrato de honorarios",

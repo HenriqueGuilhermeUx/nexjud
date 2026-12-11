@@ -56,7 +56,7 @@ describe("contrato real #41 (mock)", () => {
     const [url, init]: any[] = fetchFn.mock.calls[0] as any;
     expect(url).toBe("https://dw.example/api/service/v1/signatures");
     expect(init.headers["x-docwallet-product"]).toBeUndefined();
-    expect(init.headers["idempotency-key"]).toBe("nexjud:user-1:hon-1");
+    expect(init.headers["idempotency-key"]).toBe("nexjud:user-1:sig:hon-1");
     const sent = JSON.parse(init.body);
     expect(sent.content).toBe("texto");
     expect(sent.workspace_ref).toBeUndefined();

@@ -43,7 +43,7 @@ Erros: {success:false,error} — 400 validacao, 401 chave invalida/expirada,
   402 {code:"service_quota", limit:{kind,limit,used}}, 503 assinatura fora.
 Idempotency-Key: max 180 chars, unica por conta; replay mesmo payload
   devolve a resposta gravada (201). Cliente usa
-  nexjud:<userId>:<externalRef> (hash se passar de 180).
+  nexjud:<userId>:<doc|sig>:<externalRef> (backend nao separa a chave por tipo) (hash se passar de 180).
 Webhook: SO signature.completed, via cron `flask service-webhooks` no
   backend, header X-DocWallet-Signature: t=<unix>,v1=<HMAC-SHA256 "t.rawBody">
   + X-DocWallet-Event-Id; payload {eventId,type,product,signature:{id,title,

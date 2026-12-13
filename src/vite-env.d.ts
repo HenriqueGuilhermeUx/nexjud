@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_ESCAVADOR_API_KEY: string
   readonly VITE_NEXOFFICE_ENABLED?: string
   readonly VITE_NEXOFFICE_LEGAL_SIGNALS_ENABLED?: string
+  readonly VITE_META_PIXEL_ID?: string
 }
 
 interface ImportMeta {

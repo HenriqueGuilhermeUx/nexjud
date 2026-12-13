@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react"
 import { Link } from "react-router-dom"
 import { ArrowRight, Loader2, Search } from "lucide-react"
 import { getSupabase } from "@/lib/supabase"
+import { trackCnjTestCompleted } from "@/lib/marketingAttribution"
 
 const OUTCOME_LABEL: Record<string, string> = {
   procedente: "Procedentes",
@@ -88,6 +89,10 @@ export default function FreeProcessLookup({ ctaTo = "/login" }: { ctaTo?: string
         return
       }
       setResult(data as LookupResult)
+      if ((data as LookupResult)?.found) {
+        // Conversão do anúncio: teste concluído. Sem número CNJ no evento.
+        trackCnjTestCompleted({ court_alias: (data as LookupResult).court?.alias ?? "" })
+      }
       try { localStorage.setItem(PENDING_CNJ_KEY, maskCnj(cnj)) } catch { /* armazenamento indisponível */ }
     } finally {
       setLoading(false)

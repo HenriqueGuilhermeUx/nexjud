@@ -4,7 +4,10 @@ import { chatJson } from "../_shared/openai.ts"
 import {
   DAILY_FREE_LIMIT,
   DAILY_REGISTERED_LIMIT,
+  DEFAULT_GLOBAL_DAILY_CAP,
   MAX_LEADS_PER_DAY,
+  MAX_LEADS_PER_IP_PER_DAY,
+  MAX_QUESTIONS_PER_IP_PER_DAY,
   MAX_QUESTION_CHARS,
   MIN_QUESTION_CHARS,
   SENSITIVE_MESSAGES,
@@ -20,6 +23,7 @@ import {
   normalizeAnonymousId,
   normalizeConsent,
   remainingToday,
+  sanitizeAnswerSources,
   resolveLeadContact,
   saoPauloDayStartIso,
   validateAnswer,
@@ -86,6 +90,50 @@ async function countAnsweredToday(
   return count || 0
 }
 
+async function countAnsweredTodayByIp(admin: AdminClient, ipHash: string, dayStart: string): Promise<number> {
+  const { count } = await admin
+    .from("seu_direito_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("ip_hash", ipHash)
+    .eq("answered", true)
+    .gte("created_at", dayStart)
+  return count || 0
+}
+
+async function countAnsweredTodayGlobal(admin: AdminClient, dayStart: string): Promise<number> {
+  const { count } = await admin
+    .from("seu_direito_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("answered", true)
+    .gte("created_at", dayStart)
+  return count || 0
+}
+
+/**
+ * Alerta ativo (não fila passiva): lead novo e tema sensível disparam webhook
+ * para a triagem (SEU_DIREITO_ALERT_WEBHOOK_URL). Sem texto da pergunta nem
+ * dado pessoal no payload — só tipo, tema, canal e id para buscar no painel.
+ * Sem webhook configurado, registra log de alerta pendente (nunca silencia).
+ */
+async function alertTriagem(payload: Record<string, unknown>): Promise<boolean> {
+  const url = Deno.env.get("SEU_DIREITO_ALERT_WEBHOOK_URL") || ""
+  if (!url) {
+    console.warn("seu-direito ALERTA PENDENTE (webhook não configurado)", JSON.stringify(payload))
+    return false
+  }
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source: "seu-direito", at: new Date().toISOString(), ...payload }),
+    })
+    return res.ok
+  } catch (e) {
+    console.error("seu-direito alerta falhou", e instanceof Error ? e.message : String(e))
+    return false
+  }
+}
+
 /**
  * Limite diário do anonymous_id: 3 perguntas grátis sem cadastro; quem fez
  * o cadastro (ação `register`, tabela seu_direito_registrations) tem 6/dia.
@@ -119,6 +167,9 @@ async function askWithGuardrails(
   const check = (value: unknown): value is SeuDireitoAnswer => {
     if (!value || !validateAnswer(value).ok) return false
     const a = value as SeuDireitoAnswer
+    const sanitized = sanitizeAnswerSources(a)
+    a.sources = sanitized.sources
+    a.has_foundation = sanitized.has_foundation
     return !containsForbiddenPromise(
       `${a.o_que_a_lei_diz} ${a.o_que_significa} ${a.proximos_passos}`,
     )
@@ -224,6 +275,14 @@ Deno.serve(async (req) => {
         .select("id", { count: "exact", head: true })
         .eq("anonymous_id", anonymousId)
         .gte("created_at", dayStart)
+      const { count: leadIpCount } = await admin
+        .from("seu_direito_leads")
+        .select("id", { count: "exact", head: true })
+        .eq("ip_hash", ipHash)
+        .gte("created_at", dayStart)
+      if ((leadIpCount || 0) >= MAX_LEADS_PER_IP_PER_DAY) {
+        return json({ error: "Muitos envios deste acesso hoje. Tente de novo amanhã." }, 429)
+      }
       if ((leadCount || 0) >= MAX_LEADS_PER_DAY) {
         return json({ error: "Você já deixou seus dados hoje. Nossa triagem entra em contato." }, 429)
       }
@@ -245,11 +304,13 @@ Deno.serve(async (req) => {
           consent: true,
           consent_detail: consent.detail,
           source_channel: channelOf(body.channel),
+          ip_hash: ipHash,
         })
         .select("id")
         .single()
       if (error) throw error
-      return json({ ok: true, lead_id: data.id })
+      const alerted = await alertTriagem({ type: "lead", lead_id: data.id, topic, channel: channelOf(body.channel) })
+      return json({ ok: true, lead_id: data.id, alerted })
     }
 
     if (action !== "ask") return json({ error: "Ação inválida." }, 400)
@@ -298,7 +359,7 @@ Deno.serve(async (req) => {
     // Tema sensível: sem resposta automática, vai para humano.
     const sensitivity = detectSensitivity(question)
     if (sensitivity.sensitive && sensitivity.reason) {
-      await admin.from("seu_direito_questions").insert({
+      const { data: sensitiveRow } = await admin.from("seu_direito_questions").insert({
         anonymous_id: anonymousId,
         ip_hash: ipHash,
         question_hash: questionHash,
@@ -310,9 +371,14 @@ Deno.serve(async (req) => {
         answered: false,
         has_foundation: false,
         sources: [],
+      }).select("id").single()
+      const alerted = await alertTriagem({
+        type: "sensitive", question_id: sensitiveRow?.id ?? null,
+        reason: sensitivity.reason, topic, channel: channelOf(body.channel),
       })
       return json({
         sensitive: true,
+        alerted,
         needs_human: true,
         reason: sensitivity.reason,
         topic,
@@ -336,6 +402,19 @@ Deno.serve(async (req) => {
         },
         429,
       )
+    }
+
+    // Anti-abuso: trocar de browser ID não zera — teto por IP e teto global.
+    const usedByIp = await countAnsweredTodayByIp(admin, ipHash, dayStart)
+    if (usedByIp >= MAX_QUESTIONS_PER_IP_PER_DAY) {
+      return json({ error: "Limite diário deste acesso atingido. Tente de novo amanhã.", limit: true, remaining_today: 0 }, 429)
+    }
+    const globalCap = Number(Deno.env.get("SEU_DIREITO_GLOBAL_DAILY_CAP") || DEFAULT_GLOBAL_DAILY_CAP)
+    if (Number.isFinite(globalCap) && globalCap > 0) {
+      const usedGlobal = await countAnsweredTodayGlobal(admin, dayStart)
+      if (usedGlobal >= globalCap) {
+        return json({ error: "Estamos com muita demanda hoje. Tente de novo amanhã ou deixe seus dados para a triagem.", limit: true, remaining_today: 0 }, 429)
+      }
     }
 
     const { answer, fallback } = await askWithGuardrails(question, topic)

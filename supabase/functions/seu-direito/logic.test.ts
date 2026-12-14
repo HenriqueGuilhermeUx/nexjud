@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   DAILY_FREE_LIMIT,
   DAILY_REGISTERED_LIMIT,
+  DEFAULT_GLOBAL_DAILY_CAP,
+  MAX_QUESTIONS_PER_IP_PER_DAY,
+  isOfficialSourceUrl,
+  sanitizeAnswerSources,
   answerContainsForbiddenPromise,
   buildSystemPrompt,
   classifyTopic,
@@ -228,5 +232,38 @@ describe("limite de cadastrado", () => {
     expect(isLimitReached(3, DAILY_REGISTERED_LIMIT)).toBe(false)
     expect(isLimitReached(6, DAILY_REGISTERED_LIMIT)).toBe(true)
     expect(remainingToday(3)).toBe(0) // sem cadastro o limite continua 3
+  })
+})
+
+describe("fontes verificadas (auditoria 13/12)", () => {
+  const base = {
+    o_que_a_lei_diz: "texto suficientemente longo para validar",
+    o_que_significa: "texto suficientemente longo para validar",
+    proximos_passos: "texto suficientemente longo para validar",
+    has_foundation: true,
+  }
+  it("só mantém fonte oficial .gov.br/.jus.br; sem ela, vira sem fundamento", () => {
+    expect(isOfficialSourceUrl("https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm")).toBe(true)
+    expect(isOfficialSourceUrl("https://esaj.tjsp.jus.br/consulta")).toBe(true)
+    expect(isOfficialSourceUrl("https://exemplo.com/lei")).toBe(false)
+    expect(isOfficialSourceUrl("http://www.planalto.gov.br/x")).toBe(false)
+    const mista = sanitizeAnswerSources({ ...base, sources: [
+      { type: "lei", ref: "CDC art. 35", url: "https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm" },
+      { type: "decisao", ref: "decisão inventada", url: "https://exemplo.com/x" },
+    ] })
+    expect(mista.sources).toHaveLength(1)
+    expect(mista.has_foundation).toBe(true)
+    const semFonte = sanitizeAnswerSources({ ...base, sources: [
+      { type: "lei", ref: "lei sem fonte", url: "https://exemplo.com/x" },
+    ] })
+    expect(semFonte.sources).toEqual([])
+    expect(semFonte.has_foundation).toBe(false)
+  })
+})
+
+describe("anti-abuso (auditoria 13/12)", () => {
+  it("tetos por IP e global existem e são maiores que o limite individual", () => {
+    expect(MAX_QUESTIONS_PER_IP_PER_DAY).toBeGreaterThan(DAILY_REGISTERED_LIMIT)
+    expect(DEFAULT_GLOBAL_DAILY_CAP).toBeGreaterThan(MAX_QUESTIONS_PER_IP_PER_DAY)
   })
 })

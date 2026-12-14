@@ -20,6 +20,7 @@ import {
   SEU_DIREITO_TOPICS,
   askSeuDireito,
   getSeuDireitoStatus,
+  registerSeuDireito,
   submitSeuDireitoLead,
   type SeuDireitoAskResponse,
   type SeuDireitoTopicId,
@@ -105,6 +106,23 @@ export default function SeuDireito() {
     }
   }
 
+  async function submitRegister() {
+    setLeadError("")
+    setLeadLoading(true)
+    try {
+      const response = await registerSeuDireito({ name: leadName, email: leadContact, consent: leadConsent })
+      if (response.error || !response.data) {
+        setLeadError(response.error || "Não foi possível cadastrar agora.")
+        return
+      }
+      setLimit(response.data.limit)
+      setRemaining(response.data.remaining_today)
+      if (response.data.remaining_today > 0) setLimitReached(false)
+    } finally {
+      setLeadLoading(false)
+    }
+  }
+
   async function submitLead(event: FormEvent) {
     event.preventDefault()
     setLeadError("")
@@ -155,7 +173,7 @@ export default function SeuDireito() {
           <h1 className="text-4xl md:text-5xl font-bold mb-4 leading-tight">Tire sua dúvida</h1>
           <p className="text-lg text-gray-300 max-w-2xl mx-auto">
             Pergunte em linguagem comum — demissão, compra com defeito, pensão, INSS, nome sujo, multa — e receba
-            uma resposta simples, com fundamento e os próximos passos. 3 perguntas grátis por dia, sem cadastro.
+            uma resposta simples, com os próximos passos — e, quando houver fundamento confiável, a fonte oficial para você conferir. 3 perguntas grátis por dia, sem cadastro; cadastrando nome e e-mail, são 6 por dia.
           </p>
           {remaining !== null && (
             <p className="mt-4 text-sm text-gray-400">
@@ -353,6 +371,11 @@ export default function SeuDireito() {
                   </label>
                 </div>
                 {leadError && <p role="alert" className="mt-3 text-sm text-red-300">{leadError}</p>}
+                {limitReached && limit < 6 && (
+                  <Button type="button" onClick={submitRegister} disabled={leadLoading} className="mt-4 mr-3 gap-2 bg-[#0ea5e9] hover:bg-[#0284c7] text-white">
+                    Cadastrar e ganhar +3 perguntas hoje
+                  </Button>
+                )}
                 <Button type="submit" disabled={leadLoading} className="mt-4 gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">
                   {leadLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                   Enviar meus dados

@@ -48,7 +48,7 @@ export type SeuDireitoAskResponse = {
   remaining_today?: number
 }
 
-export type SeuDireitoStatus = { limit: number; used: number; remaining_today: number }
+export type SeuDireitoStatus = { limit: number; used: number; remaining_today: number; registered?: boolean }
 
 export type SeuDireitoLeadInput = {
   name: string
@@ -153,5 +153,34 @@ export async function submitSeuDireitoLead(
     return { data: null, error: (await readInvokeError(error)) || fallback }
   } catch {
     return { data: null, error: fallback }
+  }
+}
+
+/** Cadastro pós-limite: nome + e-mail libera +3 perguntas no dia (6/dia). */
+export async function registerSeuDireito(input: {
+  name: string
+  email: string
+  consent: boolean
+}): Promise<{ data: { ok: boolean; limit: number; remaining_today: number } | null; error: string | null }> {
+  if (!input.consent) return { data: null, error: "É preciso aceitar o uso dos seus dados para o cadastro." }
+  if (input.name.trim().length < 2) return { data: null, error: "Informe seu nome." }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))
+    return { data: null, error: "Informe um e-mail válido para liberar as perguntas extras." }
+  try {
+    const client = getSupabase()
+    const { data, error } = await client.functions.invoke("seu-direito", {
+      body: {
+        action: "register",
+        name: input.name.trim(),
+        email: input.email.trim(),
+        consent: true,
+        channel: "web",
+        anonymous_id: getAnonymousId(),
+      },
+    })
+    if (!error) return { data: data as { ok: boolean; limit: number; remaining_today: number }, error: null }
+    return { data: null, error: (await readInvokeError(error)) || "Não foi possível cadastrar agora." }
+  } catch {
+    return { data: null, error: "Não foi possível cadastrar agora." }
   }
 }

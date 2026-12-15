@@ -1,0 +1,153 @@
+# Seu Direito by NexJud — build do AAB Android (release assinado).
+#
+# Este arquivo é entregue solto dentro de seu-direito-app/ e deve ser
+# posicionado em .github/workflows/seu-direito-app-aab.yml no repositório.
+# Assinatura: mesma chave de upload da conta, via secrets já existentes.
+# Nenhum segredo é impresso; se algum secret faltar, o job falha.
+
+name: Seu Direito App — AAB Android
+
+"on":
+  push:
+    branches: [feat/seu-direito-app-android]
+    paths:
+      - "seu-direito-app/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seu-direito-app-aab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-aab:
+    name: Build AAB (release)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: seu-direito-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Testes da lógica pura
+        run: npm run test:logic
+
+      - name: Gerar assets (ícone, adaptive icon, splash)
+        run: node scripts/generate-assets.mjs
+
+      - name: Expo prebuild (Android)
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Verificar manifesto (sem permissões amplas de mídia)
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          test -f "$MANIFEST"
+          grep -q "com.nexjud.seudireito" android/app/build.gradle
+          PROIBIDAS="CAMERA|RECORD_AUDIO|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_CONTACTS|READ_SMS"
+          if grep -E "android.permission.(${PROIBIDAS})" "$MANIFEST"; then
+            echo "::error::Manifesto contém permissão ampla proibida para este app."
+            exit 1
+          fi
+          echo "Manifesto OK: sem permissões amplas de mídia/localização/contatos."
+
+      - name: Configurar assinatura release (secrets existentes)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for VAR in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!VAR}" ]; then
+              echo "::error::Secret $VAR ausente. Configure os secrets de assinatura do repositório."
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          gradle = pathlib.Path("android/app/build.gradle")
+          texto = gradle.read_text()
+
+          if "signingConfigs {" not in texto:
+              sys.exit("build.gradle sem signingConfigs; prebuild inesperado.")
+
+          bloco_release = (
+              "        release {\n"
+              "            storeFile file('upload-keystore.jks')\n"
+              "            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')\n"
+              "            keyAlias System.getenv('ANDROID_KEY_ALIAS')\n"
+              "            keyPassword System.getenv('ANDROID_KEY_PASSWORD')\n"
+              "        }\n"
+          )
+          if "upload-keystore.jks" not in texto:
+              texto = texto.replace("signingConfigs {", "signingConfigs {\n" + bloco_release, 1)
+
+          # Troca só o signingConfig do buildType release (não o do debug).
+          texto, trocas = re.subn(
+              r"(\brelease\s*\{[^}]*?)signingConfig signingConfigs\.debug",
+              r"\1signingConfig signingConfigs.release",
+              texto,
+              count=1,
+              flags=re.DOTALL,
+          )
+          if trocas != 1 or "signingConfig signingConfigs.release" not in texto:
+              sys.exit("Não foi possível apontar o buildType release para a assinatura release.")
+
+          gradle.write_text(texto)
+          print("Assinatura release configurada (valores dos secrets não impressos).")
+          PY
+
+      - name: Gerar AAB release
+        working-directory: seu-direito-app/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Preparar artifact (AAB + SHA256SUMS)
+        run: |
+          AAB_ORIGEM="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB_ORIGEM"
+          mkdir -p dist
+          cp "$AAB_ORIGEM" "dist/Seu-Direito-by-NexJud-1.0.0.aab"
+          cd dist
+          sha256sum "Seu-Direito-by-NexJud-1.0.0.aab" > SHA256SUMS
+          cat SHA256SUMS
+          ls -lh
+
+      - name: Publicar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seu-Direito-by-NexJud-1.0.0
+          path: |
+            seu-direito-app/dist/Seu-Direito-by-NexJud-1.0.0.aab
+            seu-direito-app/dist/SHA256SUMS
+          retention-days: 30
+          if-no-files-found: error

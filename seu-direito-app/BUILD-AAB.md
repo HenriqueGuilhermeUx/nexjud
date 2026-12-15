@@ -44,3 +44,6 @@ keystore de upload e guardar. Depois disso, usar sempre a mesma.
 - O pacote `com.nexjud.seudireito` é imutável depois do primeiro upload.
 - Guardar a chave de upload usada no primeiro envio; futuras versões
   precisam da mesma (ou reset formal na Play Console).
+
+
+<!-- Disparo do build do AAB via GitHub Actions: workflow posicionado em .github/workflows/seu-direito-app-aab.yml nesta branch. -->

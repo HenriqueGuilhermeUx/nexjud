@@ -9,6 +9,11 @@ export const DAILY_REGISTERED_LIMIT = 6
 export const MAX_QUESTION_CHARS = 1000
 export const MIN_QUESTION_CHARS = 10
 export const MAX_LEADS_PER_DAY = 5
+/** Anti-abuso: teto por IP/dia (trocar de browser ID não zera o limite). */
+export const MAX_QUESTIONS_PER_IP_PER_DAY = 12
+/** Anti-abuso: teto global diário padrão (protege a conta do modelo); env pode ajustar. */
+export const DEFAULT_GLOBAL_DAILY_CAP = 300
+export const MAX_LEADS_PER_IP_PER_DAY = 10
 
 export type SeuDireitoTopicId =
   | "trabalho"
@@ -294,6 +299,31 @@ export function validateAnswer(value: unknown): AnswerValidation {
   return { ok: errors.length === 0, errors }
 }
 
+/**
+ * Fonte só é exibida se for verificável: URL https em domínio oficial
+ * (planalto.gov.br, *.gov.br, *.jus.br). Fonte fora disso é removida e,
+ * se não sobrar nenhuma, a resposta vira "sem fundamento" — nunca
+ * prometemos grounding que não existe.
+ */
+export function isOfficialSourceUrl(url: unknown): boolean {
+  if (typeof url !== "string" || !url) return false
+  try {
+    const u = new URL(url)
+    return u.protocol === "https:" &&
+      (u.hostname === "planalto.gov.br" || u.hostname.endsWith(".gov.br") || u.hostname.endsWith(".jus.br"))
+  } catch {
+    return false
+  }
+}
+
+export function sanitizeAnswerSources(answer: SeuDireitoAnswer): SeuDireitoAnswer {
+  const sources = (answer.sources || []).filter(
+    (s) => (s.type === "lei" || s.type === "decisao") && String(s.ref || "").trim().length >= 3 && isOfficialSourceUrl(s.url),
+  )
+  if (sources.length === 0) return { ...answer, sources: [], has_foundation: false }
+  return { ...answer, sources, has_foundation: true }
+}
+
 // Promessas proibidas (guardrail + regra da OAB): chance, prazo certo, valor.
 const FORBIDDEN_PROMISE_PATTERNS: RegExp[] = [
   /\b\d{1,3}\s*%\s*(de\s+)?(chance|probabilidade|vitoria|vitória)/i,
@@ -327,7 +357,7 @@ export function buildSystemPrompt(): string {
     "Responda SEMPRE em JSON, exatamente neste formato:",
     '{"o_que_a_lei_diz": "...", "o_que_significa": "...", "proximos_passos": "...", "sources": [{"type": "lei" | "decisao", "ref": "...", "url": "..."}], "has_foundation": true | false}',
     "Regras obrigatórias, sem exceção:",
-    "1. FUNDAMENTO OU SILÊNCIO: cite lei/artigo ou decisão SOMENTE se tiver certeza da referência real. Se não encontrar fundamento confiável, use has_foundation=false, sources=[] e diga isso em 'o_que_a_lei_diz' ('não encontrei fundamento...'). NUNCA invente lei, artigo, número de processo, decisão ou súmula.",
+    "1. FUNDAMENTO OU SILÊNCIO: cite lei/artigo ou decisão SOMENTE com URL oficial verificável (planalto.gov.br, *.gov.br ou *.jus.br); sem URL oficial, não cite. Se não encontrar fundamento confiável, use has_foundation=false, sources=[] e diga isso em 'o_que_a_lei_diz' ('não encontrei fundamento...'). NUNCA invente lei, artigo, número de processo, decisão ou súmula.",
     "2. NUNCA prometa resultado: nada de % de chance de vitória, prazo certo de processo, valor de indenização ou 'você vai ganhar'.",
     "3. NUNCA responda sobre processo específico, crime, violência doméstica ou urgência — esses casos não chegam até você.",
     "4. NÃO calcule valores, NÃO dê prazo certo, NÃO afirme como o juiz vai decidir. Use 'em geral', 'a lei prevê', 'costuma' quando for o caso.",

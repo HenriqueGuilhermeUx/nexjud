@@ -8,7 +8,9 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "doctor": "expo-doctor"
+    "doctor": "expo-doctor",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-build/src/services/__tests__/seuDireito.test.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
+    "@types/node": "^20.19.0",
     "@types/react": "~19.2.10",
     "expo-doctor": "^1.17.0",
     "typescript": "^5.9.2"

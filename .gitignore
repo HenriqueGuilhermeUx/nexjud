@@ -41,3 +41,6 @@ Thumbs.db
 *.mobileprovision
 credentials.json
 mobile/ios/certs/
+
+# Mobile unit-test build output (npm test)
+.test-build/

@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "es2020",
+    "lib": ["es2020"],
+    "types": ["node"],
+    "outDir": ".test-build",
+    "rootDir": ".",
+    "noEmit": false,
+    "jsx": "react-jsx"
+  },
+  "include": ["src/services/seuDireito.ts", "src/services/__tests__/seuDireito.test.ts"]
+}

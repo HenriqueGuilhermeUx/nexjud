@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1F3A",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "package": "com.nexjud.seudireito",
+      "permissions": [],
+      "versionCode": 1
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.nexjud.seudireito",
+      "supportsTablet": false
+    },
+    "name": "Seu Direito by NexJud",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0B1F3A",
+          "image": "./assets/splash.png",
+          "imageWidth": 220,
+          "resizeMode": "contain"
+        }
+      ]
+    ],
+    "scheme": "seudireito",
+    "slug": "seu-direito-nexjud",
+    "userInterfaceStyle": "light",
+    "version": "1.0.0"
+  }
+}

@@ -64,7 +64,9 @@ jobs:
           test -f "$MANIFEST"
           grep -q "com.nexjud.seudireito" android/app/build.gradle
           PROIBIDAS="CAMERA|RECORD_AUDIO|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_CONTACTS|READ_SMS"
-          if grep -E "android.permission.(${PROIBIDAS})" "$MANIFEST"; then
+          # Permissões com tools:node="remove" (ou "removeAll") estão
+          # explicitamente removidas do app; só proibimos as realmente declaradas.
+          if grep -E "android.permission.(${PROIBIDAS})" "$MANIFEST" | grep -vE 'tools:node="(remove|removeAll)"'; then
             echo "::error::Manifesto contém permissão ampla proibida para este app."
             exit 1
           fi

@@ -142,6 +142,12 @@ verify_jwt = true
 [functions.public-process-lookup]
 verify_jwt = true
 
+# "Seu Direito by NexJud": aceita a anon key de propósito (sem login), como
+# a consulta grátis acima. O limite de 3 perguntas/dia por anonymous_id e a
+# triagem de temas sensíveis são aplicados dentro da função.
+[functions.seu-direito]
+verify_jwt = true
+
 # Chamada pelo app (token do usuário) e por automação (header
 # x-nexjud-secret com NEXJUD_AUTOMATION_SECRET). A autenticação é feita dentro
 # da função; o gateway precisa deixar passar a chamada de automação.

@@ -29,7 +29,7 @@ export const PLAN_LABELS: Record<PlanType, string> = {
 
 export const PLAN_PRICES: Record<PlanType, string> = {
   trial: "7 dias grátis",
-  pro: "R$ 197/mês",
+  pro: "R$ 129/mês",
   intelligence: "R$ 397/mês",
   enterprise: "R$ 797/mês",
   enterprise_plus: "R$ 1.497/mês",

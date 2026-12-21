@@ -9,7 +9,7 @@ const plans = [
   {
     id: "pro",
     name: "NexJud Pro",
-    price: "R$ 197/mês",
+    price: "R$ 129/mês",
     icon: Zap,
     description: "Para advogados autônomos que desejam analisar casos, teses e documentos.",
     features: ["DNA do Juiz — IA Preditiva (orientações conforme fontes)", "Análise estratégica e IA jurídica", "Simulador de audiência", "Geração de peças", "Red Team", "Casos e histórico"],
@@ -146,6 +146,17 @@ export default function PricingPage() {
           <h1 className="text-4xl font-bold">Escolha seu plano NexJud</h1>
           <p className="text-muted-foreground mt-3 max-w-3xl mx-auto">
             Comece com 7 dias grátis. Cada Pix confirmado corresponde a um mês de acesso ao plano escolhido. A renovação não é automática nesta modalidade.
+          </p>
+        </section>
+
+        <section className="rounded-3xl border border-primary/40 bg-primary/10 p-6 md:p-8">
+          <h2 className="text-2xl md:text-3xl font-bold">Confira com o seu processo antes de assinar</h2>
+          <p className="text-muted-foreground mt-3 max-w-3xl leading-relaxed">
+            Faça o{" "}
+            <a href="/#consulta-gratis" className="font-semibold text-primary hover:underline">teste de CNJ grátis, sem cadastro</a>{" "}
+            (dados públicos do DataJud/CNJ, sem nomes das partes) e veja o dossiê do juízo do seu processo.
+            Depois, comece com 7 dias grátis e escolha o plano: Pro R$ 129/mês, Intelligence R$ 397/mês,
+            Enterprise R$ 797/mês ou Enterprise Plus R$ 1.497/mês, no Pix mensal, sem renovação automática.
           </p>
         </section>
 

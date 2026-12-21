@@ -10,7 +10,7 @@ describe("judge DNA marketing and mobile parity", () => {
     expect(landing).toContain("DNA do Juiz")
     expect(landing).toContain("IA Preditiva")
     expect(landing).toContain("7 dias de Trial Premium")
-    expect(landing).toContain("R$ 197/mês")
+    expect(landing).toContain("R$ 129/mês")
   })
   it("uses the same DNA route in mobile and PWA", () => {
     // PWA e app desenham as ferramentas a partir do catálogo único (src/navigation/toolCatalog.ts).
@@ -22,8 +22,8 @@ describe("judge DNA marketing and mobile parity", () => {
       expect(source).not.toContain("Análise do Juízo completa")
     }
   })
-  it("keeps billing amounts unchanged and does not promise unfinished enterprise integrations", () => {
-    for (const amount of ["R$ 197/mês", "R$ 397/mês", "R$ 797/mês", "R$ 1.497/mês"]) expect(pricing).toContain(amount)
+  it("keeps billing amounts at the approved table (Pro R$ 129) and does not promise unfinished enterprise integrations", () => {
+    for (const amount of ["R$ 129/mês", "R$ 397/mês", "R$ 797/mês", "R$ 1.497/mês"]) expect(pricing).toContain(amount)
     expect(pricing).toContain("API e integrações (sob avaliação)")
     expect(pricing).toContain("DNA do Juiz — IA Preditiva")
   })

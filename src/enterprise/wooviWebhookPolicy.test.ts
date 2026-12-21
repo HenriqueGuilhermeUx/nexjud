@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { amountMatchesSignedCharge, findCorrelationID, isPaidEvent, keepExistingPaidPlan, validPaidPlan, activateSignedPaidOrder } from "../../supabase/functions/_shared/wooviWebhookPolicy"
 
-const paid = { event: "OPENPIX:CHARGE_COMPLETED", charge: { correlationID: "order-1", value: 19700, status: "COMPLETED" } }
+const paid = { event: "OPENPIX:CHARGE_COMPLETED", charge: { correlationID: "order-1", value: 12900, status: "COMPLETED" } }
 describe("NexJud signed Woovi webhook policy", () => {
  it("only recognizes actual paid event types", () => {
   expect(isPaidEvent(paid)).toBe(true)
@@ -22,13 +22,13 @@ describe("NexJud signed Woovi webhook policy", () => {
   expect(findCorrelationID({})).toBe("")
  })
  it("rejects paid amount mismatches and malformed values", () => {
-  expect(amountMatchesSignedCharge(paid,19700)).toBe(true)
+  expect(amountMatchesSignedCharge(paid,12900)).toBe(true)
   expect(amountMatchesSignedCharge(paid,39700)).toBe(false)
-  expect(amountMatchesSignedCharge({charge:{value:"wat"}},19700)).toBe(false)
-  expect(amountMatchesSignedCharge({event:"OPENPIX:TRANSACTION_RECEIVED"},19700)).toBe(false)
-  expect(amountMatchesSignedCharge({transaction:{charge:{value:19700}}},19700)).toBe(true)
-  expect(amountMatchesSignedCharge({charge:{value:null}},19700)).toBe(false)
-  expect(amountMatchesSignedCharge({charge:{value:0}},19700)).toBe(false)
+  expect(amountMatchesSignedCharge({charge:{value:"wat"}},12900)).toBe(false)
+  expect(amountMatchesSignedCharge({event:"OPENPIX:TRANSACTION_RECEIVED"},12900)).toBe(false)
+  expect(amountMatchesSignedCharge({transaction:{charge:{value:12900}}},12900)).toBe(true)
+  expect(amountMatchesSignedCharge({charge:{value:null}},12900)).toBe(false)
+  expect(amountMatchesSignedCharge({charge:{value:0}},12900)).toBe(false)
   expect(amountMatchesSignedCharge({},-10)).toBe(false)
  })
  it("prevents late older payments from downgrading current active plan", () => {

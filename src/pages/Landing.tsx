@@ -92,8 +92,9 @@ export default function Landing() {
           <p className="text-sm text-gray-500 max-w-3xl mx-auto mb-10">Feito para advogados e escritórios pequenos e médios que hoje usam uma IA genérica e copiam e colam o processo inteiro para ter uma resposta.</p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link to={ctaLink}><Button size="lg" className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">{ctaLabel}<ArrowRight className="w-4 h-4" /></Button></Link>
-            <a href="#consulta-gratis"><Button size="lg" variant="outline" className="gap-2 border-[#334155] text-white hover:bg-[#111827]">Ver o dossiê do juízo de um processo, grátis</Button></a>
+            <a href="#consulta-gratis"><Button size="lg" variant="outline" className="gap-2 border-[#334155] text-white hover:bg-[#111827]">Testar agora com um CNJ seu, grátis</Button></a>
           </div>
+          <p className="text-sm text-gray-500 mt-4">Sem cadastro · dados públicos do DataJud (CNJ) · não exibimos nomes das partes</p>
         </div>
       </section>
 
@@ -102,6 +103,35 @@ export default function Landing() {
           <h2 className="text-3xl md:text-4xl font-bold mb-3">Teste agora com um processo seu</h2>
           <p className="text-gray-400 mb-8">Cole o número CNJ. Mostramos a vara, a classe e quantas decisões esse juízo publicou nos últimos meses — e como decidiu. Sem cadastro.</p>
           <FreeProcessLookup ctaTo={user ? "/dashboard/decision-intelligence" : "/login"} />
+        </div>
+      </section>
+
+
+      <section id="prova" className="py-20 px-4 bg-[#0f0f14]">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-12 max-w-3xl mx-auto">
+            <p className="text-sm font-bold tracking-widest text-[#22d3ee] mb-3">PROVA QUE VOCÊ CONFERE AGORA</p>
+            <h2 className="text-4xl md:text-5xl font-bold mb-4">Não acredite na página. Teste com o seu processo.</h2>
+            <p className="text-gray-400 text-lg">Sem depoimento inventado, sem percentual de êxito prometido. A prova do NexJud é o que ele mostra do seu caso, com a fonte ao lado.</p>
+          </div>
+          <div className="grid md:grid-cols-3 gap-5">
+            <div className="rounded-3xl border border-[#1e293b] bg-[#121218] p-7">
+              <p className="text-sm font-bold text-[#a5b4fc] mb-3">1 · TESTE DE CNJ, SEM CADASTRO</p>
+              <h3 className="text-xl font-bold">Cole um número CNJ seu</h3>
+              <p className="text-gray-400 mt-2 leading-relaxed">Consultamos os dados públicos do DataJud (CNJ) e mostramos tribunal, vara e classe do seu processo. Não exibimos nomes das partes.</p>
+              <a href="#consulta-gratis" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#a5b4fc] hover:underline">Fazer o teste agora <ArrowRight size={16} /></a>
+            </div>
+            <div className="rounded-3xl border border-[#1e293b] bg-[#121218] p-7">
+              <p className="text-sm font-bold text-[#a5b4fc] mb-3">2 · DOSSIÊ DO JUÍZO DO SEU PROCESSO</p>
+              <h3 className="text-xl font-bold">Como esse juízo tem decidido</h3>
+              <p className="text-gray-400 mt-2 leading-relaxed">Quando há decisões publicadas, o teste mostra quantas esse juízo publicou nos últimos meses; no plano, você vê procedentes, parciais e improcedentes e os fundamentos que se repetem — cada número com o link da decisão no DJEN (CNJ) e nos tribunais.</p>
+            </div>
+            <div className="rounded-3xl border border-[#1e293b] bg-[#121218] p-7">
+              <p className="text-sm font-bold text-[#a5b4fc] mb-3">3 · SEM PROMESSA DE RESULTADO</p>
+              <h3 className="text-xl font-bold">Fonte, não percentual inventado</h3>
+              <p className="text-gray-400 mt-2 leading-relaxed">O DNA do Juiz organiza padrões das decisões reais ligadas ao seu processo e sugere teses para o seu lado. Quem decide a estratégia — e confere cada fonte — é você.</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -198,7 +228,7 @@ export default function Landing() {
         <div className="max-w-5xl mx-auto text-center mb-12"><h2 className="text-4xl md:text-5xl font-bold mb-4">Comece com 7 dias grátis</h2><p className="text-gray-400 text-lg">Sem cartão. Depois, escolha o plano. O DNA do Juiz — IA Preditiva de padrões decisórios, sem promessa de resultado — está em todos os planos pagos.</p></div>
         <div className="max-w-5xl mx-auto grid md:grid-cols-3 gap-6">
           <Plan name="Trial Premium" price="7 dias grátis" badge="SEM CARTÃO" items={["Importação pela OAB", "Acompanhamento diário pelo DJEN", "Dossiê do juízo e teses sugeridas", "Resumo por e-mail"]} />
-          <Plan name="Pro e Intelligence" price="A partir de R$ 197/mês" featured items={["Pro: R$ 197 por mês", "Intelligence: R$ 397 por mês", "Monitoramento também nos tribunais", "Pagamento Pix mensal, sem renovação automática"]} />
+          <Plan name="Pro e Intelligence" price="A partir de R$ 129/mês" featured items={["Pro: R$ 129 por mês", "Intelligence: R$ 397 por mês", "Monitoramento também nos tribunais", "Pagamento Pix mensal, sem renovação automática"]} />
           <Plan name="Enterprise e Plus" price="R$ 797 ou R$ 1.497/mês" items={["Recursos adicionais conforme o plano", "Enterprise Plus: operações e integrações sujeitas à validação", "Implantação e condições especiais sob consulta", "Consulte os detalhes antes de contratar"]} />
         </div>
       </section>
@@ -206,7 +236,7 @@ export default function Landing() {
       <section className="py-20 px-4 bg-[#0f0f14]">
         <div className="max-w-5xl mx-auto rounded-3xl border border-[#6366f1]/30 bg-gradient-to-r from-[#6366f1]/20 to-[#22d3ee]/10 p-10 text-center">
           <h2 className="text-4xl font-bold mb-4">Digite sua OAB. Em um minuto você vê seus processos e como o seu juiz decide.</h2>
-          <p className="text-gray-300 text-lg mb-8">7 dias grátis, sem cartão.</p>
+          <p className="text-gray-300 text-lg mb-8">7 dias grátis, sem cartão. Ou comece agora, sem cadastro, pelo teste de CNJ com um processo seu.</p>
           <Link to={ctaLink}><Button size="lg" className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">{ctaLabel}<ArrowRight className="w-4 h-4" /></Button></Link>
         </div>
       </section>

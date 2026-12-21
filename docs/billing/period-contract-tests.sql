@@ -19,13 +19,13 @@ begin
      raise exception 'service_role cannot settle';
   end if;
   insert into public.payment_orders(user_id,plan,amount_cents,correlation_id) values
-    (u,'pro',19700,'synthetic-first'),
-    (u,'pro',19700,'synthetic-renewal'),
+    (u,'pro',12900,'synthetic-first'),
+    (u,'pro',12900,'synthetic-renewal'),
     (u,'enterprise',79700,'synthetic-upgrade'),
-    (u,'pro',19700,'synthetic-downgrade'),
-    (other_u,'pro',19700,'synthetic-other'),
-    (u,'intelligence',19700,'synthetic-wrong-amount'),
-    (u,'pro',19700,'synthetic-refund');
+    (u,'pro',12900,'synthetic-downgrade'),
+    (other_u,'pro',12900,'synthetic-other'),
+    (u,'intelligence',12900,'synthetic-wrong-amount'),
+    (u,'pro',12900,'synthetic-refund');
   update public.payment_orders set status='refunded' where correlation_id='synthetic-refund';
   result:=public.nexjud_settle_paid_order('synthetic-first','{"test":true}');
   if result->>'paid' <> 'true' or result->>'duplicate' <> 'false' then
@@ -74,6 +74,14 @@ begin
   if (select count(*) from public.subscriptions where status='active')<>2 then
     raise exception 'cross-user contamination';
   end if;
+  -- Transition: a Pro Pix issued at the legacy 19700 before the 2026-12-21
+  -- price cut still settles (money taken must activate the plan).
+  insert into public.payment_orders(user_id,plan,amount_cents,correlation_id)
+    values (other_u,'pro',19700,'synthetic-legacy-pro-amount');
+  result:=public.nexjud_settle_paid_order('synthetic-legacy-pro-amount','{}');
+  if result->>'paid' <> 'true' then
+    raise exception 'legacy Pro amount did not settle in transition';
+  end if;
 
   -- Regression for real-world legacy shape: active Enterprise Plus without
   -- current_period_end, tested against both lower and identical paid tiers.
@@ -83,7 +91,7 @@ begin
           'enterprise_plus', 'active', true, null);
   insert into public.payment_orders (user_id, plan, amount_cents, correlation_id)
   values
-    ('33333333-3333-4333-8333-333333333333', 'pro', 19700, 'legacy-paid-pro'),
+    ('33333333-3333-4333-8333-333333333333', 'pro', 12900, 'legacy-paid-pro'),
     ('33333333-3333-4333-8333-333333333333', 'enterprise_plus', 149700, 'legacy-paid-same');
   caught := false;
   begin

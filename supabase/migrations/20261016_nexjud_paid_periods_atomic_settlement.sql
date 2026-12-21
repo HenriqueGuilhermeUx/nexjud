@@ -31,12 +31,20 @@ begin
     raise exception 'invalid_payment_order';
   end if;
   v_expected := case v_order.plan
-    when 'pro' then 19700
+    when 'pro' then 12900
     when 'intelligence' then 39700
     when 'enterprise' then 79700
     when 'enterprise_plus' then 149700
     else -1 end;
-  if v_order.amount_cents <> v_expected then raise exception 'payment_amount_mismatch'; end if;
+  -- Transition (price cut 2026-12-21, Pro 19700 -> 12900): a Pix already
+  -- issued at the legacy Pro amount before the cut must still settle if paid,
+  -- instead of taking the money without activating the plan. New charges are
+  -- only issued at 12900 by create-pix-checkout. Remove the legacy amount
+  -- once no pending legacy Pix remains.
+  if v_order.amount_cents <> v_expected
+     and not (v_order.plan = 'pro' and v_order.amount_cents = 19700) then
+    raise exception 'payment_amount_mismatch';
+  end if;
 
   if v_order.status = 'paid' then
     return jsonb_build_object('paid',true,'duplicate',true);

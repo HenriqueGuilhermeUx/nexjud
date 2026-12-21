@@ -9,7 +9,7 @@ const plans = [
   {
     id: "pro",
     name: "NexJud Pro",
-    price: "R$ 197/mês",
+    price: "R$ 129/mês",
     icon: Zap,
     description: "Para advogados autônomos que desejam analisar casos, teses e documentos.",
     features: ["DNA do Juiz — IA Preditiva (orientações conforme fontes)", "Análise estratégica e IA jurídica", "Simulador de audiência", "Geração de peças", "Red Team", "Casos e histórico"],
@@ -156,8 +156,8 @@ export default function PricingPage() {
           <p className="text-sm font-bold tracking-widest text-primary mb-2">50 VAGAS DE FUNDADOR</p>
           <h2 className="text-2xl md:text-3xl font-bold">Pro com 30% off por 3 meses · Intelligence com 20% off</h2>
           <p className="text-muted-foreground mt-3 max-w-3xl leading-relaxed">
-            Quem entra como fundador paga <strong className="text-foreground">R$ 137,90/mês no Pro nos 3 primeiros meses</strong> (depois,
-            R$ 197/mês) ou <strong className="text-foreground">R$ 317,60/mês no Intelligence</strong> (de R$ 397/mês, 20% off).
+            Quem entra como fundador paga <strong className="text-foreground">R$ 90,30/mês no Pro nos 3 primeiros meses</strong> (depois,
+            R$ 129/mês) ou <strong className="text-foreground">R$ 317,60/mês no Intelligence</strong> (de R$ 397/mês, 20% off).
             A condição, dita na frente: assinar durante o trial de 7 dias e, depois de usar, deixar um depoimento
             honesto ou indicar um colega. Ainda não publicamos depoimentos nesta página — quem entra agora ajuda a
             construir essa prova, com o próprio processo.

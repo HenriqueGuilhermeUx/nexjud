@@ -10,7 +10,7 @@ const corsHeaders = {
 }
 
 const prices: Record<string, number> = {
-  pro: 19700,
+  pro: 12900,
   intelligence: 39700,
   enterprise: 79700,
   enterprise_plus: 149700,

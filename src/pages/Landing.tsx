@@ -106,26 +106,6 @@ export default function Landing() {
         </div>
       </section>
 
-      <section id="fundador" className="py-16 px-4">
-        <div className="max-w-5xl mx-auto rounded-3xl border border-[#6366f1]/40 bg-gradient-to-r from-[#6366f1]/20 to-[#22d3ee]/10 p-8 md:p-10">
-          <p className="text-sm font-bold tracking-widest text-[#22d3ee] mb-3">50 VAGAS DE FUNDADOR</p>
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">Entre como fundador: Pro com 30% off por 3 meses</h2>
-          <p className="text-gray-300 text-lg leading-relaxed">
-            Pro por <strong className="text-white">R$ 90,30/mês nos 3 primeiros meses</strong> (depois, R$ 129/mês) e
-            Intelligence com <strong className="text-white">20% off</strong> (de R$ 397 para R$ 317,60/mês), para as
-            primeiras 50 vagas de fundador. A condição é simples e dita na frente: assinar durante o trial de 7 dias e,
-            depois de usar, deixar um depoimento honesto ou indicar um colega.
-          </p>
-          <p className="text-gray-400 mt-4">
-            Ainda não publicamos depoimentos de clientes nesta página — preferimos não inventar prova. Quem entra agora
-            ajuda a construir essa prova, com o próprio processo.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 mt-8">
-            <a href="#consulta-gratis"><Button size="lg" className="gap-2 bg-[#6366f1] hover:bg-[#5558e3] text-white">Começar pelo teste de CNJ, grátis<ArrowRight className="w-4 h-4" /></Button></a>
-            <Link to="/pricing"><Button size="lg" variant="outline" className="border-[#334155] text-white hover:bg-[#111827]">Ver planos e a condição de fundador</Button></Link>
-          </div>
-        </div>
-      </section>
 
       <section id="prova" className="py-20 px-4 bg-[#0f0f14]">
         <div className="max-w-7xl mx-auto">
@@ -245,7 +225,7 @@ export default function Landing() {
       </section>
 
       <section id="planos" className="py-20 px-4">
-        <div className="max-w-5xl mx-auto text-center mb-12"><h2 className="text-4xl md:text-5xl font-bold mb-4">Comece com 7 dias grátis</h2><p className="text-gray-400 text-lg">Sem cartão. Depois, escolha o plano. O DNA do Juiz — IA Preditiva de padrões decisórios, sem promessa de resultado — está em todos os planos pagos.</p><p className="text-[#a5b4fc] font-semibold mt-4">Fundador (50 vagas): Pro R$ 90,30/mês por 3 meses, depois R$ 129/mês · Intelligence com 20% off. Condição: assinar no trial e deixar um depoimento honesto ou indicar um colega.</p></div>
+        <div className="max-w-5xl mx-auto text-center mb-12"><h2 className="text-4xl md:text-5xl font-bold mb-4">Comece com 7 dias grátis</h2><p className="text-gray-400 text-lg">Sem cartão. Depois, escolha o plano. O DNA do Juiz — IA Preditiva de padrões decisórios, sem promessa de resultado — está em todos os planos pagos.</p></div>
         <div className="max-w-5xl mx-auto grid md:grid-cols-3 gap-6">
           <Plan name="Trial Premium" price="7 dias grátis" badge="SEM CARTÃO" items={["Importação pela OAB", "Acompanhamento diário pelo DJEN", "Dossiê do juízo e teses sugeridas", "Resumo por e-mail"]} />
           <Plan name="Pro e Intelligence" price="A partir de R$ 129/mês" featured items={["Pro: R$ 129 por mês", "Intelligence: R$ 397 por mês", "Monitoramento também nos tribunais", "Pagamento Pix mensal, sem renovação automática"]} />

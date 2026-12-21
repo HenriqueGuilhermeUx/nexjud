@@ -149,23 +149,14 @@ export default function PricingPage() {
           </p>
         </section>
 
-        {/* Offer A / fundador: o desconto ainda NAO e aplicado automaticamente
-            pelo checkout Pix abaixo (precos cheios). Nao publicar sem implementar
-            ou confirmar a aplicacao manual do desconto na assinatura. */}
         <section className="rounded-3xl border border-primary/40 bg-primary/10 p-6 md:p-8">
-          <p className="text-sm font-bold tracking-widest text-primary mb-2">50 VAGAS DE FUNDADOR</p>
-          <h2 className="text-2xl md:text-3xl font-bold">Pro com 30% off por 3 meses · Intelligence com 20% off</h2>
+          <h2 className="text-2xl md:text-3xl font-bold">Confira com o seu processo antes de assinar</h2>
           <p className="text-muted-foreground mt-3 max-w-3xl leading-relaxed">
-            Quem entra como fundador paga <strong className="text-foreground">R$ 90,30/mês no Pro nos 3 primeiros meses</strong> (depois,
-            R$ 129/mês) ou <strong className="text-foreground">R$ 317,60/mês no Intelligence</strong> (de R$ 397/mês, 20% off).
-            A condição, dita na frente: assinar durante o trial de 7 dias e, depois de usar, deixar um depoimento
-            honesto ou indicar um colega. Ainda não publicamos depoimentos nesta página — quem entra agora ajuda a
-            construir essa prova, com o próprio processo.
-          </p>
-          <p className="text-sm text-muted-foreground mt-4">
-            Antes de assinar, confira com um processo seu:{" "}
+            Faça o{" "}
             <a href="/#consulta-gratis" className="font-semibold text-primary hover:underline">teste de CNJ grátis, sem cadastro</a>{" "}
-            (dados públicos do DataJud/CNJ, sem nomes das partes).
+            (dados públicos do DataJud/CNJ, sem nomes das partes) e veja o dossiê do juízo do seu processo.
+            Depois, comece com 7 dias grátis e escolha o plano: Pro R$ 129/mês, Intelligence R$ 397/mês,
+            Enterprise R$ 797/mês ou Enterprise Plus R$ 1.497/mês, no Pix mensal, sem renovação automática.
           </p>
         </section>
 

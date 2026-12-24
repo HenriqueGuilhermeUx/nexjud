@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8"
+import { WOOVI_SUBSCRIPTIONS_URL } from "../_shared/wooviSubscriptionEndpoint.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -55,7 +56,7 @@ serve(async (req) => {
     }
 
     // Comunicação com a API da Woovi
-    const wooviResponse = await fetch('https://api.woovi.com/v1/subscription', {
+    const wooviResponse = await fetch(WOOVI_SUBSCRIPTIONS_URL, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${WOOVI_API_KEY}`,

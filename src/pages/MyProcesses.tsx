@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext"
 import { PRIMARY_DOORS, NEXJUD_PROMISE } from "@/navigation/toolCatalog"
 import IntimationsPanel from "@/components/IntimationsPanel"
 import ClientMessageDialog, { type ClientMessageSource } from "@/components/ClientMessageDialog"
+import MayaCard from "@/components/MayaCard"
 
 // Tela inicial: o que mudou nos processos do advogado, explicado e com o próximo passo.
 // Os processos entram pela OAB (setup-oab importa) ou pelo número CNJ; o case-monitor
@@ -132,6 +133,8 @@ export default function MyProcesses() {
         </div>
       </article>)}
     </section>}
+
+    <MayaCard compact />
 
     <IntimationsPanel key={panelKey} compact />
 

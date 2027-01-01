@@ -25,6 +25,7 @@ import {
   type SeuDireitoAskResponse,
   type SeuDireitoTopicId,
 } from "@/services/seuDireitoService"
+import { trackSeuDireitoFunnel } from "@/lib/marketingAttribution"
 
 const UFS = [
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
@@ -81,6 +82,7 @@ export default function SeuDireito() {
       return
     }
     setLoading(true)
+    trackSeuDireitoFunnel("question_asked", topic || undefined)
     try {
       const response = await askSeuDireito(question.trim(), topic || undefined)
       if (response.error || !response.data) {
@@ -93,6 +95,7 @@ export default function SeuDireito() {
         return
       }
       setResult(response.data)
+      trackSeuDireitoFunnel("answer_received", response.data.topic || topic || undefined)
       if (typeof response.data.remaining_today === "number") {
         setRemaining(response.data.remaining_today)
         if (response.data.remaining_today <= 0) setLimitReached(true)
@@ -115,6 +118,7 @@ export default function SeuDireito() {
         setLeadError(response.error || "Não foi possível cadastrar agora.")
         return
       }
+      trackSeuDireitoFunnel("registered")
       setLimit(response.data.limit)
       setRemaining(response.data.remaining_today)
       if (response.data.remaining_today > 0) setLimitReached(false)
@@ -140,6 +144,7 @@ export default function SeuDireito() {
         setLeadError(response.error)
         return
       }
+      trackSeuDireitoFunnel("lead_submitted", topic || result?.topic || undefined)
       setLeadSent(true)
     } finally {
       setLeadLoading(false)

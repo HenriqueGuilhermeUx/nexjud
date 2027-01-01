@@ -7,6 +7,7 @@ import {
   trackCnjTestCompleted,
   trackPixCheckoutGenerated,
   trackPixPaidConfirmed,
+  trackSeuDireitoFunnel,
   UTM_STORAGE_KEY,
 } from "./marketingAttribution"
 
@@ -102,5 +103,43 @@ describe("funil pago Pix", () => {
   it("sem pixel, funil pago é no-op e não lança", () => {
     expect(() => trackPixCheckoutGenerated("pro", 129)).not.toThrow()
     expect(() => trackPixPaidConfirmed("pro", 129)).not.toThrow()
+  })
+})
+
+describe("funil do cidadão (Seu Direito)", () => {
+  it("dispara passo + categoria sem dado pessoal e Lead no lead consentido", () => {
+    const fbq = vi.fn()
+    ;(globalThis as { fbq?: unknown }).fbq = fbq
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) =>
+        k === UTM_STORAGE_KEY ? JSON.stringify({ utm_source: "meta" }) : null,
+      setItem: () => {},
+    })
+    trackSeuDireitoFunnel("question_asked", "consumo")
+    trackSeuDireitoFunnel("lead_submitted", "consumo")
+    expect(fbq).toHaveBeenCalledWith("trackCustom", "SeuDireitoQuestionAsked", {
+      content_name: "seu_direito",
+      funnel_step: "question_asked",
+      content_category: "consumo",
+      utm_source: "meta",
+    })
+    expect(fbq).toHaveBeenCalledWith(
+      "track",
+      "Lead",
+      expect.objectContaining({ funnel_step: "lead_submitted" }),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it("categoria fora do padrão é descartada e sem pixel é no-op", () => {
+    const fbq = vi.fn()
+    ;(globalThis as { fbq?: unknown }).fbq = fbq
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
+    trackSeuDireitoFunnel("document_downloaded", "Maria Silva maria@exemplo.com")
+    expect(JSON.stringify(fbq.mock.calls)).not.toContain("Maria")
+    expect(JSON.stringify(fbq.mock.calls)).not.toContain("exemplo.com")
+    vi.unstubAllGlobals()
+    delete (globalThis as { fbq?: unknown }).fbq
+    expect(() => trackSeuDireitoFunnel("answer_received")).not.toThrow()
   })
 })

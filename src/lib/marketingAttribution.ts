@@ -166,3 +166,51 @@ export function trackPixPaidConfirmed(plan: string, valueBrl: number, orderId?: 
   } catch { /* idem */ }
   return true
 }
+
+/**
+ * Funil do cidadão (Seu Direito / Pequenas Causas, 01/01/2027):
+ * pergunta -> resposta -> documento (porta de saída) -> lead consentido.
+ * Sem pixel/gtag é no-op silencioso. NUNCA enviamos texto da dúvida, nome,
+ * contato, região, valor do caso nem dado do processo — só o passo e,
+ * quando houver, a categoria (topic/tipo) já escolhida pelo cidadão.
+ * Protocolar continua sendo decisão e clique do cidadão; isto só mede.
+ */
+export type SeuDireitoFunnelStep =
+  | "question_asked"
+  | "answer_received"
+  | "registered"
+  | "lead_submitted"
+  | "document_generated"
+  | "document_downloaded"
+  | "lead_consented";
+
+const SEU_DIREITO_EVENT_NAMES: Record<SeuDireitoFunnelStep, string> = {
+  question_asked: "SeuDireitoQuestionAsked",
+  answer_received: "SeuDireitoAnswerReceived",
+  registered: "SeuDireitoRegistered",
+  lead_submitted: "SeuDireitoLeadSubmitted",
+  document_generated: "SeuDireitoDocumentGenerated",
+  document_downloaded: "SeuDireitoDocumentDownloaded",
+  lead_consented: "SeuDireitoLeadConsented",
+};
+
+export function trackSeuDireitoFunnel(
+  step: SeuDireitoFunnelStep,
+  category?: string,
+): void {
+  const attribution = getStoredAttribution()
+  const payload: Record<string, string> = { content_name: "seu_direito", funnel_step: step }
+  if (category && /^[a-z0-9_]{1,60}$/.test(category)) payload.content_category = category
+  for (const key of UTM_KEYS) {
+    if (attribution[key]) payload[key] = attribution[key] as string
+  }
+  try {
+    fbq()?.("trackCustom", SEU_DIREITO_EVENT_NAMES[step], payload)
+    // Lead consentido também é o evento padrão Lead (otimização de mídia),
+    // sem nenhum dado pessoal no payload.
+    if (step === "lead_submitted") fbq()?.("track", "Lead", payload)
+  } catch { /* mídia nunca pode quebrar o atendimento ao cidadão */ }
+  try {
+    gtag()?.("event", `seu_direito_${step}`, payload)
+  } catch { /* idem */ }
+}

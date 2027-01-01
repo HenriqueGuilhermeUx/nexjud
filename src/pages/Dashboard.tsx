@@ -334,7 +334,7 @@ const QuickAction = ({ to, icon: Icon, title, description }: any) => (
   <p className="px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Seu trabalho</p>
   <NavItem to="/dashboard" icon={Database} label="Meus processos" description="O que mudou e o próximo passo." active={isHomeActive} />
 <NavItem to="/dashboard/decision-intelligence" icon={Target} label="DNA do Juiz — IA Preditiva" description="Estratégia do caso: como o juízo decide e qual tese usar." active={isDecisionIntelligenceActive} />
-<NavItem to="/dashboard/draft-generator" icon={Wand2} label="Escrever peça" description="Com decisões reais da sua vara." active={isDraftGeneratorActive} />
+<NavItem to="/dashboard/draft-generator" icon={Wand2} label="Escrever peça" description="Com decisões reais do juízo do seu processo." active={isDraftGeneratorActive} />
 <NavItem to="/dashboard/legal-chat" icon={Brain} label="Assistente IA" description="Pergunte e pesquise." active={isLegalChatActive} />
 {MAYA_ENABLED && <NavItem to="/dashboard/maya" icon={Sparkles} label="Maya" description="Prazos e próximos passos do seu processo." active={isMayaActive} />}
 <NavItem to="/dashboard/notifications" icon={Bell} label="Alertas" description="O que precisa da sua atenção." active={isNotificationsActive} badge={notificationUnreadCount > 0 ? String(notificationUnreadCount) : undefined} />

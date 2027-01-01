@@ -5,6 +5,8 @@ import {
   initMetaPixel,
   parseUtmParams,
   trackCnjTestCompleted,
+  trackPixCheckoutGenerated,
+  trackPixPaidConfirmed,
   UTM_STORAGE_KEY,
 } from "./marketingAttribution"
 
@@ -66,5 +68,39 @@ describe("initMetaPixel / getStoredAttribution", () => {
   it("atribuição inválida no storage retorna vazio", () => {
     expect(getStoredAttribution({ getItem: () => "quebrado{" })).toEqual({})
     expect(getStoredAttribution({ getItem: () => null })).toEqual({})
+  })
+})
+
+describe("funil pago Pix", () => {
+  it("InitiateCheckout leva só plano/valor/UTM, sem dado pessoal", () => {
+    const fbq = vi.fn()
+    ;(globalThis as { fbq?: unknown }).fbq = fbq
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify({ utm_source: "meta" }), setItem: () => {} })
+    trackPixCheckoutGenerated("pro", 129)
+    expect(fbq).toHaveBeenCalledWith("track", "InitiateCheckout", {
+      content_name: "pro", value: 129, currency: "BRL", utm_source: "meta",
+    })
+    vi.unstubAllGlobals()
+  })
+
+  it("Purchase dispara uma vez por pedido e não vaza o id do pedido", () => {
+    const fbq = vi.fn()
+    ;(globalThis as { fbq?: unknown }).fbq = fbq
+    const store = new Map<string, string>()
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    })
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
+    expect(trackPixPaidConfirmed("pro", 129, "order-123")).toBe(true)
+    expect(trackPixPaidConfirmed("pro", 129, "order-123")).toBe(false)
+    expect(fbq).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(fbq.mock.calls)).not.toContain("order-123")
+    vi.unstubAllGlobals()
+  })
+
+  it("sem pixel, funil pago é no-op e não lança", () => {
+    expect(() => trackPixCheckoutGenerated("pro", 129)).not.toThrow()
+    expect(() => trackPixPaidConfirmed("pro", 129)).not.toThrow()
   })
 })

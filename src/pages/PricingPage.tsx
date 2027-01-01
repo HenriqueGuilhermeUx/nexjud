@@ -4,6 +4,10 @@ import { Check, Crown, Sparkles, Shield, Zap, Copy, Loader2 } from "lucide-react
 import { useAuth } from "@/context/AuthContext"
 import { PlanType } from "@/services/subscriptionService"
 import { createPixCheckout, getPixOrderStatus } from "@/services/paymentService"
+import { trackPixCheckoutGenerated, trackPixPaidConfirmed } from "@/lib/marketingAttribution"
+
+// Valor de tabela por plano, só para medição do funil (cobrança sai da edge).
+const PLAN_VALUES_BRL: Record<string, number> = { pro: 129, intelligence: 397, enterprise: 797, enterprise_plus: 1497 }
 
 const plans = [
   {
@@ -61,6 +65,8 @@ export default function PricingPage() {
       try {
         const status = await getPixOrderStatus(orderId)
         if (!canceled && status === "paid") {
+          const plan = (checkout?.plan as string) || "pro"
+          trackPixPaidConfirmed(plan, PLAN_VALUES_BRL[plan] ?? 0, orderId)
           setPaymentStatus("paid")
           setPaymentNotice("Pix confirmado pela NexJud. A assinatura foi ativada.")
         }
@@ -96,6 +102,7 @@ export default function PricingPage() {
         plan,
         ...data,
       })
+      trackPixCheckoutGenerated(plan, PLAN_VALUES_BRL[plan] ?? 0)
 
       window.scrollTo({ top: 0, behavior: "smooth" })
     } catch (error: any) {

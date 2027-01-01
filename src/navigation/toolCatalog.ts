@@ -38,7 +38,7 @@ export type ToolGroup = {
 // Mensagem central do produto (home do site, tela inicial, app e marketing).
 export const NEXJUD_PROMISE = {
   headline: "A IA jurídica que conhece o seu processo e o seu juiz.",
-  subline: "IA genérica responde sobre Direito. O NexJud lê os seus processos e as decisões reais da sua vara em fontes oficiais, avisa o que mudou, sugere a tese e escreve a peça — com o link de cada decisão que usa.",
+  subline: "IA genérica responde sobre Direito. O NexJud lê os seus processos e as decisões reais do juízo do seu processo em fontes oficiais, avisa o que mudou, sugere a tese e escreve a peça — com o link de cada decisão que usa.",
 } as const
 
 // As três portas da tela inicial (web, PWA e app). O resto fica em "Mais ferramentas".

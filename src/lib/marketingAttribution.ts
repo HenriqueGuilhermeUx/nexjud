@@ -110,3 +110,59 @@ export function trackCnjTestCompleted(extra: Record<string, string | number | bo
     gtag()?.("event", "cnj_test_completed", payload)
   } catch { /* idem */ }
 }
+
+/**
+ * Funil pago (01/01/2027): fecha a medição teste CNJ -> Pix gerado -> Pix pago.
+ * Sem pixel/gtag é no-op silencioso. Nunca enviamos CPF/CNPJ, e-mail, número
+ * de processo nem id do pedido para ferramentas de mídia — só plano e valor.
+ */
+function funnelPayload(plan: string, valueBrl: number): Record<string, string | number> {
+  const attribution = getStoredAttribution()
+  const payload: Record<string, string | number> = {
+    content_name: plan,
+    value: valueBrl,
+    currency: "BRL",
+  }
+  for (const key of UTM_KEYS) {
+    if (attribution[key]) payload[key] = attribution[key] as string
+  }
+  return payload
+}
+
+/** Pix gerado no checkout (intenção de compra, ainda não é receita). */
+export function trackPixCheckoutGenerated(plan: string, valueBrl: number): void {
+  const payload = funnelPayload(plan, valueBrl)
+  try {
+    fbq()?.("track", "InitiateCheckout", payload)
+  } catch { /* mídia nunca pode quebrar o checkout */ }
+  try {
+    gtag()?.("event", "begin_checkout", payload)
+  } catch { /* idem */ }
+}
+
+const PURCHASE_DEDUPE_KEY = "nexjud_purchase_tracked_orders"
+
+/**
+ * Pix confirmado pelo servidor (status "paid" lido da NexJud, nunca clique
+ * do usuário). Dedupe local por pedido: o id fica só no navegador, não sai
+ * no payload. Retorna true só quando o evento foi disparado nesta chamada.
+ */
+export function trackPixPaidConfirmed(plan: string, valueBrl: number, orderId?: string): boolean {
+  if (orderId) {
+    try {
+      const raw = globalThis.sessionStorage?.getItem(PURCHASE_DEDUPE_KEY)
+      const seen: string[] = raw ? (JSON.parse(raw) as string[]) : []
+      if (seen.includes(orderId)) return false
+      seen.push(orderId)
+      globalThis.sessionStorage?.setItem(PURCHASE_DEDUPE_KEY, JSON.stringify(seen.slice(-20)))
+    } catch { /* sem storage, dispara uma vez por montagem da tela */ }
+  }
+  const payload = funnelPayload(plan, valueBrl)
+  try {
+    fbq()?.("track", "Purchase", payload)
+  } catch { /* mídia nunca pode quebrar a confirmação */ }
+  try {
+    gtag()?.("event", "purchase", payload)
+  } catch { /* idem */ }
+  return true
+}

@@ -52,7 +52,7 @@ export default function Landing() {
 
   const comparison: [string, boolean, boolean][] = [
     ["Sabe o que aconteceu no seu processo ontem", false, true],
-    ["Conhece as decisões recentes da sua vara", false, true],
+    ["Conhece as decisões recentes do juízo do seu processo", false, true],
     ["Sugere a tese para o seu lado, com base no juízo", false, true],
     ["Cita decisões com link para conferir", false, true],
     ["Avisa por e-mail quando algo muda", false, true],

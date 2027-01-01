@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { FileText, Trash2, Copy } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
-import { getUserDrafts, deleteDraft } from "@/services/draftService"
+import { getUserDrafts, deleteDraft, registerLawyerReview } from "@/services/draftService"
+import { formatLawyerReview, isLawyerReviewLogEnabled } from "@/lib/lawyerReview"
 import { generateDraftPdf } from "@/services/draftPdf"
 
 export default function DraftHistory() {
@@ -11,6 +12,9 @@ export default function DraftHistory() {
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [busyId, setBusyId] = useState<string | null>(null)
+  // N3 gated: sem VITE_LAWYER_REVIEW_LOG_ENABLED=true nada disto aparece.
+  const reviewLogEnabled = isLawyerReviewLogEnabled()
+  const [reviewForms, setReviewForms] = useState<Record<string, { name: string; oab: string; note: string }>>({})
 
   useEffect(() => {
     load()
@@ -43,6 +47,29 @@ export default function DraftHistory() {
     } catch (cause) {
       console.error(cause)
       setError("Não foi possível excluir a minuta. Ela continua na sua lista.")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function submitReview(item: any) {
+    if (!user?.id) return
+    const form = reviewForms[item.id] || { name: "", oab: "", note: "" }
+    setBusyId(item.id)
+    setError("")
+    try {
+      const updated = await registerLawyerReview({
+        draftId: item.id,
+        userId: user.id,
+        name: form.name,
+        oab: form.oab,
+        note: form.note,
+      })
+      setDrafts((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...updated } : x)))
+      setNotice("Revisão registrada nesta peça.")
+    } catch (cause: any) {
+      console.error(cause)
+      setError(cause?.message || "Não foi possível registrar a revisão. Tente novamente.")
     } finally {
       setBusyId(null)
     }
@@ -146,6 +173,48 @@ ${s.content}
                     </button>
                   </div>
                 </div>
+
+
+                {reviewLogEnabled && (
+                  <div className="mt-5 rounded-xl bg-background/50 border border-border p-4 space-y-3">
+                    <p className="text-sm font-semibold">Registro de revisão do advogado</p>
+                    {formatLawyerReview(item) ? (
+                      <p className="text-sm text-primary">{formatLawyerReview(item)}{item.review_note ? ` — ${item.review_note}` : ""}</p>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Ainda sem revisão registrada nesta peça.</p>
+                    )}
+                    <div className="flex flex-col md:flex-row gap-3">
+                      <input
+                        aria-label="Nome de quem revisou"
+                        placeholder="Nome de quem revisou *"
+                        className="flex-1 rounded-xl bg-background border border-border px-3 py-2 text-sm"
+                        value={reviewForms[item.id]?.name || ""}
+                        onChange={(e) => setReviewForms((prev) => ({ ...prev, [item.id]: { name: e.target.value, oab: prev[item.id]?.oab || "", note: prev[item.id]?.note || "" } }))}
+                      />
+                      <input
+                        aria-label="OAB de quem revisou (opcional)"
+                        placeholder="OAB (opcional)"
+                        className="rounded-xl bg-background border border-border px-3 py-2 text-sm"
+                        value={reviewForms[item.id]?.oab || ""}
+                        onChange={(e) => setReviewForms((prev) => ({ ...prev, [item.id]: { name: prev[item.id]?.name || "", oab: e.target.value, note: prev[item.id]?.note || "" } }))}
+                      />
+                      <input
+                        aria-label="Nota da revisão (opcional)"
+                        placeholder="Nota (opcional)"
+                        className="flex-1 rounded-xl bg-background border border-border px-3 py-2 text-sm"
+                        value={reviewForms[item.id]?.note || ""}
+                        onChange={(e) => setReviewForms((prev) => ({ ...prev, [item.id]: { name: prev[item.id]?.name || "", oab: prev[item.id]?.oab || "", note: e.target.value } }))}
+                      />
+                      <button
+                        disabled={busyId === item.id}
+                        onClick={() => submitReview(item)}
+                        className="px-4 py-2 rounded-xl bg-primary text-white font-semibold disabled:opacity-60"
+                      >
+                        {busyId === item.id ? "Registrando..." : "Registrar revisão"}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-5 rounded-xl bg-background/50 border border-border p-4">
                   <p className="text-sm text-muted-foreground mb-2">

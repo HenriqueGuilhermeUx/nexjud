@@ -1,3 +1,5 @@
+import { formatLawyerReview } from "@/lib/lawyerReview"
+
 export function generateDraftPdf(draft: any) {
   const win = window.open("", "_blank")
 
@@ -14,6 +16,11 @@ export function generateDraftPdf(draft: any) {
   const checklist = Array.isArray(result.argumentChecklist) ? result.argumentChecklist : []
   const requests = Array.isArray(result.closingRequests) ? result.closingRequests : []
   const warnings = Array.isArray(result.riskWarnings) ? result.riskWarnings : []
+
+  const rawReviewLine = formatLawyerReview(draft || {})
+  const reviewLine = rawReviewLine
+    ? rawReviewLine.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    : null
 
   win.document.write(`
     <html>
@@ -152,6 +159,7 @@ export function generateDraftPdf(draft: any) {
 
         <div class="footer">
           Minuta gerada pelo NexJud como apoio estratégico. Revisão final obrigatória pelo advogado responsável.
+          ${reviewLine ? `<br />${reviewLine}` : ""}
         </div>
       </body>
     </html>

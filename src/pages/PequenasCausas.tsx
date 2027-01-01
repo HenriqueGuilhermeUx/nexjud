@@ -3,6 +3,7 @@ import type { PacoteDoCaso, TipoCaso } from "@/pequenasCausas/tipos";
 import { triagemJec, checklistProvas } from "@/pequenasCausas/triagem";
 import { conferirPeticao, placarPorPedido } from "@/pequenasCausas/validadores";
 import { aprovarDocumento, montarPeticao, orientacaoProtocolo } from "@/pequenasCausas/redacao";
+import { trackSeuDireitoFunnel } from "@/lib/marketingAttribution";
 
 // Módulo Pequenas Causas — um motor, duas portas.
 // Seu Direito: até a porta de saída (documento + orientação; protocolar é decisão do cidadão).
@@ -117,9 +118,14 @@ export default function PequenasCausas({ porta }: { porta: "seu_direito" | "nexj
     );
     setErros(errosAprovacao);
     setHashAprovado(aprovado.aprovacao?.hashDocumento ?? "");
+    if (cidadao && aprovado.aprovacao?.hashDocumento) {
+      trackSeuDireitoFunnel("document_generated", tipo);
+      if (consentimentoLead) trackSeuDireitoFunnel("lead_consented", tipo);
+    }
   }
 
   function baixarDocumento() {
+    if (cidadao) trackSeuDireitoFunnel("document_downloaded", tipo);
     const blob = new Blob([documento], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
